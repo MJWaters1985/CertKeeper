@@ -30,26 +30,6 @@ CertKeeper is a TrueNAS app for TrueNAS Community Edition 24.10 or later.
 3. **Install**. When the app is running, open its **Logs**: they show the one-time setup code for the
    [first start](#first-start). The app's **Web UI** button opens CertKeeper.
 
-> **Until CertKeeper appears in the catalog** (its entry is [in review](https://github.com/truenas/apps/pull/6697)), install it as a custom app:
-> create a dataset owned by *apps* (568), then choose **Apps › Discover Apps › ⋮ › Install via YAML**, name
-> the app `certkeeper`, and paste:
->
-> ```yaml
-> services:
->   certkeeper:
->     image: ghcr.io/mjwaters1985/certkeeper:1.0.0
->     restart: unless-stopped
->     user: "568:568"
->     ports:
->       - "30600:8443"                  # https://<nas>:30600, or "192.0.2.50:443:8443" for its own address
->     volumes:
->       - /mnt/tank/certkeeper:/config  # the dataset
->     stop_grace_period: 3m             # lets a running deployment finish on stop
-> ```
->
-> Once it's in the catalog, move to the catalog app: export the configuration with a password, install
-> the catalog app, import the file, then delete the custom app.
-
 ## First start
 
 1. The log shows a **one-time setup code**. Open the web interface and enter it with the username and
@@ -177,6 +157,12 @@ rather than lose the secrets; set it back.
   about three minutes for a running deployment to finish. (When TrueNAS itself shuts down or reboots, it
   waits at most 60 seconds; stop the app first if a deployment is running.) A deployment that still gets cut off stays out of
   date and is redeployed by the first rotation pass after the restart.
+* **Moving from a custom app.** If you installed CertKeeper with **Install via YAML** before it was in the
+  catalog, keep its dataset and move to the catalog app on the same NAS: stop the custom app, install
+  CertKeeper from the catalog with **CertKeeper Data** set to a host path to that dataset (and the same
+  **Secrets Key**, if you set `CERTKEEPER_SECRET_KEY`), check that it starts with your hosts and
+  certificates, then delete the custom app. Everything, including the SSH key your hosts trust, carries
+  over.
 * **Moving to another NAS.** Export the configuration with a password, install CertKeeper on the new NAS,
   and import the file in **Settings › Configuration**. Then add the new installation's SSH key to your
   hosts, or rely on the imported host passwords. Stop the old installation, so the two don't both renew
