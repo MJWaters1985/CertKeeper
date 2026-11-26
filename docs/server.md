@@ -23,7 +23,7 @@ CertKeeper is a TrueNAS app for TrueNAS Community Edition 24.10 or later.
    |---|---|---|
    | CertKeeper Configuration | **Secrets key** | Optional. Keeps the key for CertKeeper's secrets out of its data folder; see [Secrets](#secrets). Set it now or never: it can't be added later |
    | User and Group | **User ID**, **Group ID** | 568 (*apps*) by default |
-   | Network | **Web Port** | 30600 by default. To use port 443 on an address of its own, see [below](#its-own-address-name-and-port-443-on-truenas) |
+   | Network | **Web Port** | 30631 by default. To use port 443 on an address of its own, see [below](#its-own-address-name-and-port-443-on-truenas) |
    | Network | **Certificate** | Optional: a certificate from TrueNAS for the web interface. Leave it empty to let CertKeeper make or manage its own; see [HTTPS](#https-for-the-web-interface) |
    | Storage | **CertKeeper Data** | Where `/config` lives: an ixVolume (default), or a host path to a dataset owned by *apps* (568), which is easier to snapshot and back up |
 
