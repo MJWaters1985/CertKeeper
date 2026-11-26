@@ -21,16 +21,16 @@ CertKeeper is a TrueNAS app for TrueNAS Community Edition 24.10 or later.
 
    | Section | Setting | |
    |---|---|---|
-   | CertKeeper Configuration | **Secrets key** | Optional. Keeps the key for CertKeeper's secrets out of its data folder; see [Secrets](#secrets). Set it now or never: it can't be added later |
-   | User and Group | **User ID**, **Group ID** | 568 (*apps*) by default |
-   | Network | **Web Port** | 30631 by default. To use port 443 on an address of its own, see [below](#its-own-address-name-and-port-443-on-truenas) |
-   | Network | **Certificate** | Optional: a certificate from TrueNAS for the web interface. Leave it empty to let CertKeeper make or manage its own; see [HTTPS](#https-for-the-web-interface) |
-   | Storage | **CertKeeper Data** | Where `/config` lives: an ixVolume (default), or a host path to a dataset owned by *apps* (568), which is easier to snapshot and back up |
+   | CertKeeper Configuration | **Secrets Key** | Optional. Keeps the key for CertKeeper's secrets out of its data folder; see [Secrets](#secrets). Set it now or never: it can't be added later |
+   | User and Group Configuration | **User ID**, **Group ID** | 568 (*apps*) by default |
+   | Network Configuration | **Web Port** | 30631 by default. To use port 443 on an address of its own, see [below](#its-own-address-name-and-port-443-on-truenas) |
+   | Network Configuration | **Certificate** | Optional: a certificate from TrueNAS for the web interface. Leave it empty to let CertKeeper make or manage its own; see [HTTPS](#https-for-the-web-interface) |
+   | Storage Configuration | **CertKeeper Data** | Where `/config` lives: an ixVolume (default), or a host path to a dataset owned by *apps* (568), which is easier to snapshot and back up |
 
 3. **Install**. When the app is running, open its **Logs**: they show the one-time setup code for the
    [first start](#first-start). The app's **Web UI** button opens CertKeeper.
 
-> **Until CertKeeper appears in the catalog** (its entry is awaiting review), install it as a custom app:
+> **Until CertKeeper appears in the catalog** (its entry is [in review](https://github.com/truenas/apps/pull/6697)), install it as a custom app:
 > create a dataset owned by *apps* (568), then choose **Apps › Discover Apps › ⋮ › Install via YAML**, name
 > the app `certkeeper`, and paste:
 >
@@ -92,7 +92,7 @@ The web interface only uses HTTPS. Its certificate is, in order of preference:
    `certkeeper.example.com`), issue it, and pick it in **Settings › Web interface HTTPS**. It's renewed
    with the others and switched in without a restart. The certificate's page lists it as deployed to
    *This CertKeeper · Web interface*.
-2. **One from TrueNAS.** Pick it under **Network › Certificate** in the app's settings. When TrueNAS
+2. **One from TrueNAS.** Pick it under **Network Configuration › Certificate** in the app's settings. When TrueNAS
    renews it, CertKeeper picks it up within a minute.
 3. **Self-signed**, made on first start.
 
@@ -109,7 +109,7 @@ To reach CertKeeper at `https://certkeeper.example.com`, give it a LAN address o
    **System › General Settings › GUI**, set its IPv4 address to the NAS's main address only. It stays
    reachable there.
 3. **Bind the app to the alias.** In the app's settings (**Apps › CertKeeper › Edit**), under
-   **Network › Web Port**, set **Port Bind Mode** to *Publish*, **Port Number** to `443`, and add
+   **Network Configuration › Web Port**, set **Port Bind Mode** to *Publish*, **Port Number** to `443`, and add
    `192.0.2.50` under **Host IPs**. Save.
 4. **Add a DNS record** pointing `certkeeper.example.com` at `192.0.2.50`, for example a host override in
    your LAN's DNS resolver.
@@ -126,11 +126,11 @@ The app's settings form sets CertKeeper's environment variables. Others can be a
 
 | Variable | Default | |
 |---|---|---|
-| `CERTKEEPER_PORT` | `8443` | The HTTPS port. Set by **Network › Web Port** |
+| `CERTKEEPER_PORT` | `8443` | The HTTPS port. Set by **Network Configuration › Web Port** |
 | `CERTKEEPER_HOST` | `0.0.0.0` | Address to listen on inside the app's container |
 | `CERTKEEPER_CONFIG_DIR` | `/config` | All state; also `HOME` |
-| `CERTKEEPER_TLS_CERT`, `CERTKEEPER_TLS_KEY` | | The web interface's certificate and key (PEM files). Set by **Network › Certificate** |
-| `CERTKEEPER_SECRET_KEY` | | The key for the secrets file (see [Secrets](#secrets)). Set by **Secrets key** |
+| `CERTKEEPER_TLS_CERT`, `CERTKEEPER_TLS_KEY` | | The web interface's certificate and key (PEM files). Set by **Network Configuration › Certificate** |
+| `CERTKEEPER_SECRET_KEY` | | The key for the secrets file (see [Secrets](#secrets)). Set by **Secrets Key** |
 | `CERTKEEPER_SCHEDULE` | `on` | `off` stops automatic rotation passes (for demos and tests) |
 
 Everything else (Let's Encrypt account, renewal window, schedule, log retention) is in the web
@@ -150,6 +150,7 @@ CertKeeper runs as uid 568 (TrueNAS's `apps` user) by default, but any uid works
 | `server.json` | Which certificate the web interface uses |
 | `tls/` | The web interface's certificate: `fullchain.pem` and `privkey.pem` when managed, `self-signed/` otherwise |
 | `.ssh/` | CertKeeper's SSH key, `known_hosts` and an optional `config` |
+| `.nss/` | Only when CertKeeper runs as a uid the image doesn't know: user and group entries that let `ssh` run as that uid |
 | `inventory.before-import-*.json` | Copies saved before each configuration import |
 
 The activity log is also written to the app's **Logs**.
@@ -160,7 +161,7 @@ The activity log is also written to the app's **Logs**.
 in configuration exports and in copies of the inventory, but not against someone who can read the whole
 folder.
 
-To keep the key out of the folder, fill in **Secrets key** when you install the app (it sets
+To keep the key out of the folder, fill in **Secrets Key** when you install the app (it sets
 `CERTKEEPER_SECRET_KEY`): 32 random bytes in base64 (`openssl rand -base64 32`), or a long passphrase. No
 `secrets.key` is written then. If the key is later added, changed or removed, CertKeeper refuses to start
 rather than lose the secrets; set it back.
@@ -173,7 +174,8 @@ rather than lose the secrets; set it back.
 * **Updates.** When a new version is out, TrueNAS shows an update for the app under **Apps**; choose
   **Update**. Releases are listed on the
   [releases page](https://github.com/MJWaters1985/CertKeeper/releases). On stop, CertKeeper waits up to
-  about three minutes for a running deployment to finish. A deployment that still gets cut off stays out of
+  about three minutes for a running deployment to finish. (When TrueNAS itself shuts down or reboots, it
+  waits at most 60 seconds; stop the app first if a deployment is running.) A deployment that still gets cut off stays out of
   date and is redeployed by the first rotation pass after the restart.
 * **Moving to another NAS.** Export the configuration with a password, install CertKeeper on the new NAS,
   and import the file in **Settings › Configuration**. Then add the new installation's SSH key to your
