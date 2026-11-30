@@ -6,7 +6,7 @@ import Logging
 import ServiceLifecycle
 
 enum Server {
-    static let version = "1.0.0"
+    static let version = "1.0.1"
 
     static func run(_ config: ServerConfig) async throws {
         SSHRunner.ignoreSIGPIPE()

@@ -2,6 +2,13 @@
 
 All notable changes to CertKeeper. Versions follow [semantic versioning](https://semver.org/).
 
+## 1.0.1 — 2026-11-30
+
+- **Forget host key** on each SSH host's page. When a host is reinstalled or gets a new SSH key, it shows
+  the pinned key and removes it after you confirm, instead of running `ssh-keygen -R` in the app's shell.
+- **Test connection** also shows the host's SSH key fingerprint, and the *HOST IDENTIFICATION HAS CHANGED*
+  error points to the new button.
+
 ## 1.0.0 — 2026-11-18
 
 The first public release: a TrueNAS app with a web interface (`ghcr.io/mjwaters1985/certkeeper`).
