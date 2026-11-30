@@ -52,12 +52,10 @@ CertKeeper is a TrueNAS app for TrueNAS Community Edition 24.10 or later.
   tries passwordless `sudo -n`, then the stored password.
 * **Host keys.** A host's SSH key is trusted the first time CertKeeper connects and checked after that.
   If a host is rebuilt and its key changes, connecting fails with *REMOTE HOST IDENTIFICATION HAS CHANGED*.
-  Once you've confirmed the change is expected, remove the old key in the app's **Shell** (Apps › CertKeeper
-  › Workloads › Shell):
-
-  ```sh
-  ssh-keygen -R host.example.com -f /config/.ssh/known_hosts
-  ```
+  Once you've confirmed the change is expected, click **Forget host key** on the host's page. It shows the
+  pinned key and removes it after you confirm; the next connection trusts the key the host offers, and
+  **Test connection** shows that key so you can compare it with the host's own
+  (`ssh-keygen -lf /etc/ssh/ssh_host_ed25519_key.pub` on the host). Deleting a host doesn't remove its key.
 
 * **SSH settings.** CertKeeper's home folder is `/config`, so `/config/.ssh/config` works like
   `~/.ssh/config` for jump hosts, ports or user names.

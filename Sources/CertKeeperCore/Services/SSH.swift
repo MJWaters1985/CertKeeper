@@ -123,7 +123,9 @@ public struct SSHRunner: Sendable {
         let r = try await Self.execute(sshPath, arguments(for: host, remoteCommand: "sudo -n true"),
                                        environment: environment(for: host), stdin: "", timeout: 60)
         if r.status == 255 {
-            throw SSHError(message: "SSH to \(host.name) failed: \(r.stderr.trimmingCharacters(in: .whitespacesAndNewlines))", result: r)
+            var message = "SSH to \(host.name) failed: \(r.stderr.trimmingCharacters(in: .whitespacesAndNewlines))"
+            if Self.hostKeyChanged(r) { message += "\n\n" + Self.hostKeyChangedHint }
+            throw SSHError(message: message, result: r)
         }
         SudoCache.shared.set(host, r.succeeded)
         return r.succeeded
@@ -135,9 +137,59 @@ public struct SSHRunner: Sendable {
         guard r.succeeded else {
             let detail = [r.stderr, r.stdout].map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
                 .filter { !$0.isEmpty }.joined(separator: "\n")
-            throw SSHError(message: "Remote command on \(host.name) failed (exit \(r.status))\n\(detail)", result: r)
+            var message = "Remote command on \(host.name) failed (exit \(r.status))\n\(detail)"
+            if Self.hostKeyChanged(r) { message += "\n\n" + Self.hostKeyChangedHint }
+            throw SSHError(message: message, result: r)
         }
         return r
+    }
+
+    // MARK: - Host keys
+
+    public var keygenPath = "/usr/bin/ssh-keygen"
+    /// The known_hosts file ssh pins host keys in (its default, ~/.ssh/known_hosts).
+    public var knownHostsFile: String = {
+        let home = ProcessInfo.processInfo.environment["HOME"] ?? NSHomeDirectory()
+        return URL(fileURLWithPath: home).appendingPathComponent(".ssh/known_hosts").path
+    }()
+
+    static let hostKeyChangedHint = "If you expected this (the host was reinstalled or got a new SSH key), check the new "
+        + "fingerprint on the host itself, then use Forget host key on the host's page."
+
+    static func hostKeyChanged(_ r: Result) -> Bool {
+        r.status == 255 && r.stderr.contains("REMOTE HOST IDENTIFICATION HAS CHANGED")
+    }
+
+    /// The name ssh files a host's key under in known_hosts: the address, or [address]:port when the
+    /// port isn't 22. ssh lowercases host names before looking them up.
+    public static func knownHostsName(for host: ManagedHost) -> String {
+        let address = host.address.lowercased()
+        return host.port == 22 ? address : "[\(address)]:\(host.port)"
+    }
+
+    /// The fingerprints of the keys pinned for this host (e.g. "ED25519 SHA256:…"), hashed entries included.
+    public func pinnedHostKeys(for host: ManagedHost) throws -> [String] {
+        guard FileManager.default.fileExists(atPath: knownHostsFile) else { return [] }
+        let r = try LocalCommand.run(keygenPath, ["-l", "-F", Self.knownHostsName(for: host), "-f", knownHostsFile], timeout: 30)
+        // Exit 1 just means no entry.
+        guard r.succeeded else { return [] }
+        return String(decoding: r.stdout, as: UTF8.self).split(whereSeparator: \.isNewline)
+            .filter { !$0.hasPrefix("#") }
+            .map { $0.split(separator: " ").dropFirst().joined(separator: " ") }
+            .filter { !$0.isEmpty }
+    }
+
+    /// Removes every key pinned for this host, so the next connection trusts whatever key it presents.
+    /// Returns the fingerprints that were removed. ssh-keygen keeps the previous file as known_hosts.old.
+    @discardableResult
+    public func forgetHostKey(for host: ManagedHost) throws -> [String] {
+        let pinned = try pinnedHostKeys(for: host)
+        guard !pinned.isEmpty else { return [] }
+        let r = try LocalCommand.run(keygenPath, ["-R", Self.knownHostsName(for: host), "-f", knownHostsFile], timeout: 30)
+        guard r.succeeded else {
+            throw SSHError(message: "Couldn't remove the host key: \(String(decoding: r.stderr, as: UTF8.self).trimmingCharacters(in: .whitespacesAndNewlines))", result: nil)
+        }
+        return pinned
     }
 
     static func execute(_ path: String, _ args: [String], environment: [String: String]? = nil, stdin: String, timeout: TimeInterval) async throws -> Result {

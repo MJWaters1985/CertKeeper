@@ -391,6 +391,8 @@ function renderHost(id) {
       h('h1', { text: host.name }), busySpinner(x.busy),
       h('button', { disabled: x.busy, text: 'Test connection', title: 'Connect and report the system',
         onclick: async () => { const r = await act(() => api('POST', `/api/hosts/${id}/test`)); if (r) messageModal('Connection test', r.message); } }),
+      device ? null : h('button', { disabled: x.busy, text: 'Forget host key', title: 'Remove the SSH key pinned for this host, after it was reinstalled or got a new key',
+        onclick: () => forgetHostKeyModal(host) }),
       h('button', { disabled: x.busy, text: 'Edit', title: 'Edit the connection settings', onclick: () => hostModal(host, x) }),
       h('button', { class: 'danger', disabled: x.busy, text: 'Delete', title: 'Delete this host, its deployments and its stored password',
         onclick: () => confirmModal(`Delete ${host.name}?`, 'Its deployments and stored password are deleted too. Nothing on the host changes.',
@@ -414,6 +416,29 @@ function renderHost(id) {
     h('div', { class: 'panel' }, deps.length ? deps.map(d => deploymentItem(d, 'certificate')) :
       h('div', { class: 'empty', text: 'Nothing managed on this host yet.' })),
   ];
+}
+
+async function forgetHostKeyModal(host) {
+  let keys;
+  try { keys = (await api('GET', `/api/hosts/${host.id}/host-keys`)).keys; }
+  catch (e) { if (e.message !== 'Signed out') toast(e.message, true); return; }
+  if (!keys.length) {
+    messageModal('No host key pinned', `CertKeeper has no SSH key pinned for ${host.address}. The next connection trusts the key the host presents.`);
+    return;
+  }
+  const close = modal(`Forget the host key of ${host.name}?`, [
+    h('p', { text: 'CertKeeper checks this host against the key it saw on first contact:' }),
+    h('pre', { class: 'mono', text: keys.join('\n') }),
+    h('p', { text: 'Only forget it if you know why the key changed, for example the host was reinstalled. ' +
+      'The next connection trusts whatever key the host offers, and the connection test shows it: check it against ' +
+      'the host itself (ssh-keygen -lf /etc/ssh/ssh_host_ed25519_key.pub there).' }),
+    h('div', { class: 'form-actions' },
+      h('button', { text: 'Cancel', onclick: () => close() }),
+      h('button', { class: 'primary', text: 'Forget host key', onclick: async () => {
+        close();
+        await act(() => api('POST', `/api/hosts/${host.id}/forget-host-key`), 'Host key forgotten');
+      } })),
+  ]);
 }
 
 function discoveredItem(host, ep, info) {

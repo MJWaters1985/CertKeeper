@@ -229,6 +229,29 @@ enum API {
             let message = await server.model.testConnection(id)
             return try json(["message": message])
         }
+        api.get("hosts/:id/host-keys") { _, context in
+            let id = try id(context)
+            guard await MainActor.run(body: { server.model.host(id) }) != nil else { throw HTTPError(.notFound) }
+            do {
+                return try json(["keys": try await server.model.pinnedHostKeys(id)])
+            } catch {
+                throw badRequest(error.localizedDescription)
+            }
+        }
+        api.post("hosts/:id/forget-host-key") { _, context in
+            let id = try id(context)
+            try server.checkAccepting()
+            try await MainActor.run {
+                guard server.model.host(id) != nil else { throw HTTPError(.notFound) }
+                // ssh-keygen rewrites known_hosts, so don't race an ssh that is adding a key to it.
+                guard server.model.busy.isEmpty else { throw HTTPError(.conflict, message: "Something is running; try again when it's done") }
+            }
+            do {
+                return try json(["removed": try await server.model.forgetHostKey(id)])
+            } catch {
+                throw badRequest(error.localizedDescription)
+            }
+        }
         api.post("hosts/:id/discover") { _, context in
             let id = try id(context)
             try await server.start { await $0.discover(id) }

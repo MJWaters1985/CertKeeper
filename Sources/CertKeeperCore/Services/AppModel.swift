@@ -751,6 +751,25 @@ public final class AppModel {
         }
     }
 
+    /// Fingerprints of the SSH keys pinned for a host (empty for device API hosts or when none is pinned).
+    public func pinnedHostKeys(_ hostID: UUID) async throws -> [String] {
+        guard let host = host(hostID), !host.isDeviceAPI else { return [] }
+        let ssh = self.ssh
+        return try await Task.detached { try ssh.pinnedHostKeys(for: host) }.value
+    }
+
+    /// Forgets a host's pinned SSH keys so the next connection pins the key it presents.
+    public func forgetHostKey(_ hostID: UUID) async throws -> [String] {
+        guard let host = host(hostID), !host.isDeviceAPI else { return [] }
+        let ssh = self.ssh
+        let removed = try await Task.detached { try ssh.forgetHostKey(for: host) }.value
+        if !removed.isEmpty {
+            log(.warning, "Forgot the SSH host key of \(host.name)",
+                detail: "Removed: \(removed.joined(separator: ", ")). The next connection trusts the key the host presents.")
+        }
+        return removed
+    }
+
     public func testConnection(_ hostID: UUID) async -> String {
         guard let host = host(hostID) else { return "Unknown host" }
         if host.isDeviceAPI {
@@ -765,7 +784,12 @@ public final class AppModel {
         do {
             let r = try await ssh.runChecked("id -un; uname -sr", on: host, timeout: 30)
             updateHost(hostID) { $0.lastSeen = Date() }
-            return "Connected as \(r.stdout.split(whereSeparator: \.isNewline).joined(separator: " · "))"
+            var message = "Connected as \(r.stdout.split(whereSeparator: \.isNewline).joined(separator: " · "))"
+            let ssh = self.ssh
+            if let keys = try? await Task.detached(operation: { try ssh.pinnedHostKeys(for: host) }).value, !keys.isEmpty {
+                message += "\nHost key: " + keys.joined(separator: ", ")
+            }
+            return message
         } catch {
             return error.localizedDescription
         }
