@@ -446,7 +446,18 @@ public final class AppModel {
                 log(.info, "Published \(created.count) DNS challenge record(s); waiting for propagation")
                 let grouped = Dictionary(grouping: pending, by: \.recordName).mapValues { Set($0.map(\.value)) }
                 for (name, values) in grouped {
-                    try await DNSPropagation.waitFor(name: name, expected: values, timeout: TimeInterval(settings.dnsPropagationTimeout))
+                    let outcome = try await DNSPropagation.waitFor(name: name, expected: values, timeout: TimeInterval(settings.dnsPropagationTimeout))
+                    switch outcome {
+                    case .confirmed(let unreachable):
+                        if !unreachable.isEmpty {
+                            log(.info, "\(name) is in public DNS, but not every DNS-over-HTTPS resolver could be reached", detail: unreachable.joined(separator: "\n"))
+                        }
+                    case .unverified(let unreachable):
+                        log(.warning, "Couldn't check public DNS for the challenge: no DNS-over-HTTPS resolver could be reached. Asking the CA to validate anyway",
+                            detail: unreachable.joined(separator: "\n"))
+                    }
+                    // The other records are as old as this one, so waiting again for each adds nothing.
+                    if case .unverified = outcome { break }
                 }
                 try await Task.sleep(for: .seconds(5))
                 for p in pending { try await acme.respond(to: p.challenge) }

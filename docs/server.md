@@ -177,6 +177,7 @@ rather than lose the secrets; set it back.
 | The log says the web interface's certificate couldn't be loaded | CertKeeper fell back to its self-signed certificate. Fix the files it names, and it switches over within a minute |
 | *No Cloudflare zone accessible to this token contains …* | The token can't see the zone of that name; see [the token's permissions](cloudflare-token.md) |
 | *Timed out waiting for TXT record … to propagate* | Public DNS didn't show the challenge record in time. Try again, or raise *DNS propagation timeout* in Settings |
+| *Couldn't check public DNS for the challenge* | Your network blocks `cloudflare-dns.com` and `dns.google`, often through a DNS blocklist. Certificates can still be issued; see [network access](cloudflare-token.md#network-access) |
 | *REMOTE HOST IDENTIFICATION HAS CHANGED* | The host's SSH key changed; see [host keys](#hosts-and-ssh) |
 | *Permission denied* over SSH | Add CertKeeper's public key to the host, or store the host's password and allow password login |
 | A deployment says *Needs attention* | The service's configuration no longer reads the files CertKeeper writes, for example after a firmware update reset it. Check the deployment's paths, or discover the host again |

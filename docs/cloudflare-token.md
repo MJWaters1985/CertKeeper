@@ -44,8 +44,12 @@ included in a configuration export only when you give the export a password, and
 ## Network access
 
 Besides `api.cloudflare.com`, CertKeeper needs outbound HTTPS to Let's Encrypt
-(`acme-v02.api.letsencrypt.org`, or `acme-staging-v02.api.letsencrypt.org` for staging) and to the public
-DNS-over-HTTPS resolvers it checks for the challenge record (`cloudflare-dns.com` and `dns.google`).
+(`acme-v02.api.letsencrypt.org`, or `acme-staging-v02.api.letsencrypt.org` for staging).
+
+It also checks for the challenge record through two public DNS-over-HTTPS resolvers, `cloudflare-dns.com` and
+`dns.google`. If your network blocks both, certificates can still be issued: CertKeeper logs a warning, waits
+a minute and lets Let's Encrypt check the record.
+
 Your hosts never need any of these, nor the token.
 
 ## Not supported
