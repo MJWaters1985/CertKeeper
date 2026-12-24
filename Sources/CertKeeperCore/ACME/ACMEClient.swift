@@ -43,6 +43,7 @@ public actor ACMEClient {
     public struct Problem: Decodable, Error, LocalizedError, Sendable {
         public var type: String?
         public var detail: String?
+        public var status: Int?
         public var subproblems: [Problem]?
         public var errorDescription: String? {
             var s = "ACME: \(detail ?? type ?? "unknown error")"
@@ -157,10 +158,11 @@ public actor ACMEClient {
         if let n = http.value(forHTTPHeaderField: "Replay-Nonce") { nonce = n }
 
         if http.statusCode >= 400,
-           let problem = try? JSONDecoder().decode(Problem.self, from: data) {
+           var problem = try? JSONDecoder().decode(Problem.self, from: data) {
             if problem.type == "urn:ietf:params:acme:error:badNonce", attempt < 3 {
                 return try await post(url, payload: payload, useJWK: useJWK, attempt: attempt + 1)
             }
+            problem.status = http.statusCode
             throw problem
         }
         try Self.check(http, data)
@@ -235,9 +237,27 @@ public actor ACMEClient {
         throw ACMEError.timeout("authorization")
     }
 
-    public func finalize(order: Order, orderURL: URL, csrDER: Data) async throws -> Order {
+    /// Submits the CSR and waits for the certificate.
+    ///
+    /// Right after a new order, Let's Encrypt can answer that it doesn't know the order's authorizations yet
+    /// (most likely when it reuses earlier ones). That's retried as long as the order itself is still ready.
+    public func finalize(order: Order, orderURL: URL, csrDER: Data, attempts: Int = 5, retryDelay: Duration = .seconds(3)) async throws -> Order {
         struct Finalize: Encodable { let csr: String }
-        _ = try await post(order.finalize, payload: Finalize(csr: csrDER.base64URL))
+        var attempt = 1
+        submit: while true {
+            do {
+                _ = try await post(order.finalize, payload: Finalize(csr: csrDER.base64URL))
+                break submit
+            } catch let problem as Problem where [403, 404].contains(problem.status) && attempt < attempts {
+                attempt += 1
+                try await Task.sleep(for: retryDelay)
+                switch try await self.order(at: orderURL).status {
+                case "ready": continue submit
+                case "processing", "valid": break submit
+                default: throw problem
+                }
+            }
+        }
         let deadline = Date().addingTimeInterval(180)
         while Date() < deadline {
             let o = try await self.order(at: orderURL)
@@ -251,7 +271,17 @@ public actor ACMEClient {
     }
 
     /// Downloads the PEM chain (leaf first).
-    public func downloadCertificate(_ url: URL) async throws -> String {
-        String(decoding: try await post(url, payload: nil).0, as: UTF8.self)
+    ///
+    /// Let's Encrypt can report an order as valid moments before the server that answers next has the
+    /// certificate, so a 404 is retried. Giving up would waste the certificate, which counts against its limits.
+    public func downloadCertificate(_ url: URL, attempts: Int = 20, retryDelay: Duration = .seconds(3)) async throws -> String {
+        for _ in 1..<max(attempts, 1) {
+            do {
+                return String(decoding: try await post(url, payload: nil).0, as: UTF8.self)
+            } catch let problem as Problem where problem.status == 404 {
+                try await Task.sleep(for: retryDelay)
+            }
+        }
+        return String(decoding: try await post(url, payload: nil).0, as: UTF8.self)
     }
 }
