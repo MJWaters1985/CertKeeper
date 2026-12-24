@@ -2,6 +2,15 @@
 
 All notable changes to CertKeeper. Versions follow [semantic versioning](https://semver.org/).
 
+## 1.0.2 — 2026-12-24
+
+- Certificates can be issued on networks that block DNS-over-HTTPS, for example with a Pi-hole blocklist.
+  When neither public resolver can be reached, CertKeeper logs a warning, gives the challenge record a
+  minute to appear and lets Let's Encrypt check it, instead of failing with *Timed out waiting for TXT record*.
+- If only one resolver can be reached, its answer is enough. A timeout names any resolver that couldn't be reached.
+- Issuance no longer fails with *Certificate not found* or *authorizations for these identifiers not found* when
+  Let's Encrypt needs a moment to catch up with itself: both steps are retried briefly.
+
 ## 1.0.1 — 2026-11-30
 
 - **Forget host key** on each SSH host's page. When a host is reinstalled or gets a new SSH key, it shows
