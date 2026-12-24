@@ -44,7 +44,8 @@ private final class DoHStub: URLProtocol, @unchecked Sendable {
     let cloudflare = "cloudflare-dns.com", google = "dns.google"
     let blocked = DNSPropagation.LookupError(message: "blocked")
 
-    private func wait(_ dns: FakeDNS, timeout: Duration = .seconds(20), blindWait: Duration = .milliseconds(50)) async throws -> DNSPropagation.Outcome {
+    // The default timeout is far beyond any stall: on a small, busy machine a test can wait a minute for a thread.
+    private func wait(_ dns: FakeDNS, timeout: Duration = .seconds(3600), blindWait: Duration = .milliseconds(50)) async throws -> DNSPropagation.Outcome {
         try await DNSPropagation.waitFor(
             name: "_acme-challenge.example.com", expected: ["a", "b"], timeout: timeout,
             timing: .init(poll: .milliseconds(5), attempts: 3, blindWait: blindWait)
@@ -125,7 +126,7 @@ private final class DoHStub: URLProtocol, @unchecked Sendable {
     @Test func cancellationStopsTheWait() async throws {
         let error = blocked
         let dns = FakeDNS { _, _ in throw error }
-        let task = Task { try await wait(dns, blindWait: .seconds(60)) }
+        let task = Task { try await wait(dns, blindWait: .seconds(3600)) }
         try await Task.sleep(for: .milliseconds(100))
         task.cancel()
         await #expect(throws: CancellationError.self) { try await task.value }
