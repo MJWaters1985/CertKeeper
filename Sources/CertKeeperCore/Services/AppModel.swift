@@ -1022,18 +1022,34 @@ public final class AppModel {
                 await deploy(d.id)
             }
         }
-        let blocked = inventory.deployments.filter { $0.enabled && $0.attention != nil }.count
-        let outstanding = inventory.deployments.filter { needsDeployment($0) && $0.attention == nil }.count
-        var problems: [String] = []
-        if outstanding > 0 { problems.append("\(outstanding) deployment(s) still out of date") }
-        if blocked > 0 { problems.append("\(blocked) deployment(s) need attention") }
-        let monitoredTrouble = inventory.deployments.filter {
-            switch state(of: $0) { case .expiringSoon, .expired: return true; default: return false }
-        }.count
-        if monitoredTrouble > 0 { problems.append("\(monitoredTrouble) monitored certificate(s) expiring or expired") }
+        let problems = outstandingProblems()
         log(problems.isEmpty ? .success : .warning,
             "Rotation pass finished",
             detail: problems.isEmpty ? "Everything is current" : problems.joined(separator: "; "))
+    }
+
+    /// What isn't as it should be, in counts for the rotation pass's summary. Empty when everything is current.
+    func outstandingProblems() -> [String] {
+        let due = inventory.certificates.filter(needsIssuance)
+        let failed = due.filter(\.autoRenew).count
+        // A certificate that was never issued and isn't used anywhere is still being set up.
+        let manual = due.filter { cert in
+            !cert.autoRenew && (cert.current != nil || deployments(for: cert.id).contains(where: \.enabled))
+        }.count
+        let states = inventory.deployments.map(state(of:))
+        func count(_ match: (DeploymentState) -> Bool) -> Int { states.filter(match).count }
+
+        let counts = [
+            (failed, "certificate(s) couldn't be issued or renewed"),
+            (manual, "certificate(s) need issuing, with automatic renewal off"),
+            (count { if case .error = $0 { return true }; return false }, "deployment(s) failed"),
+            (count { $0 == .outOfDate }, "deployment(s) still out of date"),
+            (count { if case .attention = $0 { return true }; return false }, "deployment(s) need attention"),
+            (count { $0 == .incompleteChain }, "deployment(s) serve an incomplete chain"),
+            (count { switch $0 { case .expiringSoon, .expired: return true; default: return false } },
+             "monitored certificate(s) expiring or expired"),
+        ]
+        return counts.filter { $0.0 > 0 }.map { "\($0.0) \($0.1)" }
     }
 
     /// Reads every secret the inventory refers to once at startup, so missing keys are flagged early
