@@ -56,7 +56,6 @@ CertKeeper is a TrueNAS app for TrueNAS Community Edition 24.10 or later.
   pinned key and removes it after you confirm; the next connection trusts the key the host offers, and
   **Test connection** shows that key so you can compare it with the host's own
   (`ssh-keygen -lf /etc/ssh/ssh_host_ed25519_key.pub` on the host). Deleting a host doesn't remove its key.
-
 * **SSH settings.** CertKeeper's home folder is `/config`, so `/config/.ssh/config` works like
   `~/.ssh/config` for jump hosts, ports or user names.
 * **Devices without SSH** use the *Device API* connection; see
@@ -178,6 +177,8 @@ rather than lose the secrets; set it back.
 | *No Cloudflare zone accessible to this token contains …* | The token can't see the zone of that name; see [the token's permissions](cloudflare-token.md) |
 | *Timed out waiting for TXT record … to propagate* | Public DNS didn't show the challenge record in time. Try again, or raise *DNS propagation timeout* in Settings |
 | *Couldn't check public DNS for the challenge* | Your network blocks `cloudflare-dns.com` and `dns.google`, often through a DNS blocklist. Certificates can still be issued; see [network access](cloudflare-token.md#network-access) |
+| *Couldn't reach api.cloudflare.com: …* (or another service) | CertKeeper couldn't connect to it, for the reason given. Check the NAS's DNS and internet access, and that your firewall allows the services in [network access](cloudflare-token.md#network-access) |
+| The rotation pass ends with a warning | The summary counts what isn't current. The entries before it, and the certificates and deployments themselves, say why |
 | *REMOTE HOST IDENTIFICATION HAS CHANGED* | The host's SSH key changed; see [host keys](#hosts-and-ssh) |
 | *Permission denied* over SSH | Add CertKeeper's public key to the host, or store the host's password and allow password login |
 | A deployment says *Needs attention* | The service's configuration no longer reads the files CertKeeper writes, for example after a firmware update reset it. Check the deployment's paths, or discover the host again |
@@ -194,3 +195,19 @@ The activity log (and the app's **Logs**) has the details of each step.
 * There's one administrator account. Sessions are secure, HTTP-only, same-site cookies that end when
   CertKeeper restarts. Changes need a header a cross-site page can't send.
 * Report vulnerabilities privately; see [SECURITY.md](../SECURITY.md).
+
+### Encryption in transit
+
+CertKeeper offers a post-quantum key exchange on its connections, so traffic recorded today can't be decrypted
+later with a quantum computer. It's used when the other side supports it too; otherwise the connection uses
+an ordinary one (X25519 or similar).
+
+| Connection | Post-quantum key exchange |
+|---|---|
+| Your browser to the web interface (TLS 1.2 or later) | X25519MLKEM768, with current browsers |
+| Cloudflare, Let's Encrypt, the public DNS resolvers, Device API hosts | X25519MLKEM768, where the service supports it |
+| SSH to your hosts | `mlkem768x25519-sha256` or `sntrup761x25519-sha512`, with recent OpenSSH versions on the host |
+
+Certificates, the ACME account key and CertKeeper's SSH key still use ordinary signatures (ECDSA, RSA or
+Ed25519). Those can't be broken after the fact, and Let's Encrypt doesn't issue publicly trusted post-quantum
+certificates yet.

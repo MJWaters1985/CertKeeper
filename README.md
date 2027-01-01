@@ -45,11 +45,17 @@ CertKeeper (TrueNAS app)                               Hosts
 * **The rotation pass** runs every 12 hours (Settings › Let's Encrypt), or when you choose
   **Run rotation pass**:
   1. A certificate is issued or renewed when it has never been issued, is within its renewal window
-     (30 days before expiry by default), has expired, or its list of names has changed.
+     (30 days before expiry by default), has expired, or its list of names has changed. Certificates with
+     *Renew automatically* off are left alone.
   2. Every deployment is checked: CertKeeper reads the certificate the service is actually using, from the
      host and from its TLS endpoint if one is set, and compares SHA-256 fingerprints. It also checks that
      the endpoint sends the full chain.
-  3. Any deployment that isn't serving the current certificate is redeployed.
+  3. Any deployment that isn't serving the current certificate is redeployed, unless *Deploy renewed
+     certificates automatically* is off in Settings or the deployment *needs attention*.
+  4. The activity log sums up the pass: *Everything is current*, or a warning that counts what isn't, such as
+     certificates that couldn't be renewed and deployments that failed.
+* **Connections use post-quantum key exchange** where the other side supports it; see
+  [Encryption in transit](docs/server.md#encryption-in-transit).
 
 ## Targets
 

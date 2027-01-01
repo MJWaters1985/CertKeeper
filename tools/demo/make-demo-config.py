@@ -104,6 +104,7 @@ def main(out):
     c_pve = cert(["pve.example.com"], 61)
     c_www = cert(["example.com", "www.example.com"], 74)
     c_lab = cert(["*.lab.example.com"], 22)
+    c_lab["lastError"] = "Couldn't reach api.cloudflare.com: the connection timed out"
     c_fw = cert(["fw.example.com"], 66)
     c_dns = cert(["pihole.example.com"], 58)
     c_kvm = cert(["kvm.example.com"], 61)
@@ -159,10 +160,15 @@ def main(out):
             e["detail"] = detail
         log.append(e)
 
-    entry("success", "Rotation pass finished", 0.9, "1 deployment out of date, 1 unreachable")
+    # What the app logs for the state above: the lab certificate is due, one of its hosts is down, and web1
+    # still serves an older copy.
+    entry("warning", "Rotation pass finished", 0.9,
+          "1 certificate(s) couldn't be issued or renewed; 1 deployment(s) failed; 1 deployment(s) still out of date")
+    entry("warning", "web1.example.com is not presenting the current *.lab.example.com certificate", 0.92)
     entry("error", "Check failed on lab-pi.example.com", 0.95,
           "SSH to lab-pi.example.com failed: ssh: connect to host lab-pi.example.com port 22: No route to host")
-    entry("warning", "*.lab.example.com is served out of date on web1.example.com", 0.97)
+    entry("error", "Issuance failed for *.lab.example.com", 0.97, c_lab["lastError"])
+    entry("info", "Requesting certificate for *.lab.example.com", 0.99, "Let's Encrypt production")
     entry("info", "Rotation pass started", 1.0)
     entry("success", "Verified pve.example.com is live on pve.example.com", 30)
     entry("success", "Deployed pve.example.com → pve.example.com (Proxmox VE)", 30.1, "pvenode cert set: restarted pveproxy")

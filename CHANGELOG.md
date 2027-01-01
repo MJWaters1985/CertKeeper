@@ -2,6 +2,16 @@
 
 All notable changes to CertKeeper. Versions follow [semantic versioning](https://semver.org/).
 
+## 1.0.3 — 2027-01-01
+
+- Connections to Cloudflare, Let's Encrypt and the public DNS resolvers now offer post-quantum key exchange
+  (X25519MLKEM768), as the web interface, device connections and SSH already did. Where the other side supports
+  it, traffic recorded today, your Cloudflare token included, can't be decrypted later with a quantum computer.
+- When one of these services can't be reached, the error says which one and why.
+- A rotation pass no longer ends with *Everything is current* when a certificate couldn't be issued, a deployment
+  failed or a service sends an incomplete chain. The summary counts them.
+- The documentation covers [encryption in transit](https://github.com/MJWaters1985/CertKeeper/blob/main/docs/server.md#encryption-in-transit).
+
 ## 1.0.2 — 2026-12-24
 
 - Certificates can be issued on networks that block DNS-over-HTTPS, for example with a Pi-hole blocklist.
