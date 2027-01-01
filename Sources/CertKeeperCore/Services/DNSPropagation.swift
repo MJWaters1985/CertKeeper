@@ -1,7 +1,4 @@
 import Foundation
-#if canImport(FoundationNetworking)
-import FoundationNetworking
-#endif
 
 /// Checks public DNS (via DNS-over-HTTPS) for a TXT value.
 ///
@@ -43,18 +40,12 @@ public enum DNSPropagation {
 
     /// The TXT values a resolver returns (none if the record doesn't exist).
     /// Throws when the resolver can't be reached or something else answers in its place.
-    static func txtValues(name: String, resolver: String, session: URLSession = .shared) async throws -> [String] {
+    static func txtValues(name: String, resolver: String, send: OutboundHTTP.Send = OutboundHTTP.send) async throws -> [String] {
         var comps = URLComponents(string: resolver)!
         comps.queryItems = [.init(name: "name", value: name), .init(name: "type", value: "TXT")]
-        var req = URLRequest(url: comps.url!)
-        req.setValue("application/dns-json", forHTTPHeaderField: "Accept")
-        req.cachePolicy = .reloadIgnoringLocalCacheData
-        req.timeoutInterval = 10
-        let (data, response) = try await session.data(for: req)
-        if let http = response as? HTTPURLResponse, http.statusCode != 200 {
-            throw LookupError(message: "HTTP \(http.statusCode)")
-        }
-        guard let resp = try? JSONDecoder().decode(DoHResponse.self, from: data) else {
+        let response = try await send(.init("GET", comps.url!, headers: ["Accept": "application/dns-json"], timeout: .seconds(10)))
+        guard response.status == 200 else { throw LookupError(message: "HTTP \(response.status)") }
+        guard let resp = try? JSONDecoder().decode(DoHResponse.self, from: response.body) else {
             throw LookupError(message: "the reply isn't a DNS answer")
         }
         return (resp.Answer ?? []).filter { $0.type == 16 }.map {
@@ -101,7 +92,7 @@ public enum DNSPropagation {
                     states[i] = State(answered: true, shows: expected.isSubset(of: values))
                 case .failure(let error):
                     states[i].failures += 1
-                    states[i].error = error.localizedDescription
+                    states[i].error = (error as? OutboundHTTP.ConnectionError)?.reason ?? error.localizedDescription
                     states[i].shows = false
                 }
             }

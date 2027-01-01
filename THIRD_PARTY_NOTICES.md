@@ -10,7 +10,9 @@ All are licensed under the Apache License, Version 2.0, the same text as CertKee
 
 | Package | Version |
 |---|---|
+| [async-http-client](https://github.com/swift-server/async-http-client) | 1.37.1 |
 | [hummingbird](https://github.com/hummingbird-project/hummingbird) | 2.28.1 |
+| [swift-algorithms](https://github.com/apple/swift-algorithms) | 1.2.1 |
 | [swift-asn1](https://github.com/apple/swift-asn1) | 1.7.3 |
 | [swift-async-algorithms](https://github.com/apple/swift-async-algorithms) | 1.1.7 |
 | [swift-atomics](https://github.com/apple/swift-atomics) | 1.3.1 |
@@ -24,7 +26,9 @@ All are licensed under the Apache License, Version 2.0, the same text as CertKee
 | [swift-metrics](https://github.com/apple/swift-metrics) | 2.13.1 |
 | [swift-nio](https://github.com/apple/swift-nio) | 2.105.0 |
 | [swift-nio-extras](https://github.com/apple/swift-nio-extras) | 1.35.2 |
+| [swift-nio-http2](https://github.com/apple/swift-nio-http2) | 1.46.0 |
 | [swift-nio-ssl](https://github.com/apple/swift-nio-ssl) | 2.37.6 |
+| [swift-numerics](https://github.com/apple/swift-numerics) | 1.1.1 |
 | [swift-service-context](https://github.com/apple/swift-service-context) | 1.5.1 |
 | [swift-service-lifecycle](https://github.com/swift-server/swift-service-lifecycle) | 2.13.0 |
 | [swift-system](https://github.com/apple/swift-system) | 1.9.0 |
@@ -45,8 +49,7 @@ Runtime Library Exception, and LLVM's libc++, libc++abi, libunwind and compiler-
 | Library | Used for | License |
 |---|---|---|
 | [musl](https://musl.libc.org) | the C library | MIT |
-| [libcurl 8.15.0](https://curl.se) | HTTP client behind URLSession | curl license (MIT/X derivative) |
-| [zlib 1.3.1](https://zlib.net) | compression, used by libcurl | zlib license |
+| [zlib 1.3.1](https://zlib.net) | compression, used by the HTTP client | zlib license |
 | [ICU 76 and its Unicode data](https://icu.unicode.org) | used by Foundation | Unicode License v3, plus the third-party terms in the file |
 | [mimalloc](https://github.com/microsoft/mimalloc) | memory allocator | MIT |
 
@@ -56,6 +59,72 @@ nss_wrapper from Debian's packages; their copyright files are in the image under
 ## NOTICE files of the Swift packages
 
 Reproduced as the Apache License 2.0 (section 4d) asks.
+
+### async-http-client
+
+```
+The AsyncHTTPClient Project
+                            ===========================
+
+Please visit the AsyncHTTPClient web site for more information:
+
+  * https://github.com/swift-server/async-http-client
+
+Copyright 2017-2021 The AsyncHTTPClient Project
+
+The AsyncHTTPClient Project licenses this file to you under the Apache License,
+version 2.0 (the "License"); you may not use this file except in compliance
+with the License. You may obtain a copy of the License at:
+
+  https://www.apache.org/licenses/LICENSE-2.0
+
+Unless required by applicable law or agreed to in writing, software
+distributed under the License is distributed on an "AS IS" BASIS, WITHOUT
+WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied. See the
+License for the specific language governing permissions and limitations
+under the License.
+
+Also, please refer to each LICENSE.txt file, which is located in
+the 'license' directory of the distribution file, for the license terms of the
+components that this product depends on.
+
+---
+
+This product contains derivations of various scripts from SwiftNIO.
+
+  * LICENSE (Apache License 2.0):
+    * https://www.apache.org/licenses/LICENSE-2.0
+  * HOMEPAGE:
+    * https://github.com/apple/swift-nio
+    
+---
+    
+This product contains a derivation of "XCTest+AsyncAwait.swift" from gRPC Swift.
+
+  * LICENSE (Apache License 2.0):
+    * https://www.apache.org/licenses/LICENSE-2.0
+  * HOMEPAGE:
+    * https://github.com/grpc/grpc-swift
+
+---
+
+This product contains a derivation of the Tony Stone's 'process_test_files.rb'.
+
+  * LICENSE (Apache License 2.0):
+    * https://www.apache.org/licenses/LICENSE-2.0
+  * HOMEPAGE:
+    * https://github.com/tonystone/build-tools/commit/6c417b7569df24597a48a9aa7b505b636e8f73a1
+    * https://github.com/tonystone/build-tools/blob/cf3440f43bde2053430285b4ed0709c865892eb5/source/xctest_tool.rb
+
+---
+
+This product contains a derivation of Fabian Fett's 'Base64.swift'.
+
+  * LICENSE (Apache License 2.0):
+    * https://github.com/swift-extras/swift-extras-base64/blob/b8af49699d59ad065b801715a5009619100245ca/LICENSE
+  * HOMEPAGE:
+    * https://github.com/fabianfett/swift-base64-kit
+```
 
 ### hummingbird
 
@@ -609,6 +678,80 @@ This product contains a vendored copy of zlib with symbols prefixed as "cnioextr
 ---
 ```
 
+### swift-nio-http2
+
+```
+The SwiftNIO Project
+                            ====================
+
+Please visit the SwiftNIO web site for more information:
+
+  * https://github.com/apple/swift-nio
+
+Copyright 2017, 2018 The SwiftNIO Project
+
+The SwiftNIO Project licenses this file to you under the Apache License,
+version 2.0 (the "License"); you may not use this file except in compliance
+with the License. You may obtain a copy of the License at:
+
+  https://www.apache.org/licenses/LICENSE-2.0
+
+Unless required by applicable law or agreed to in writing, software
+distributed under the License is distributed on an "AS IS" BASIS, WITHOUT
+WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied. See the
+License for the specific language governing permissions and limitations
+under the License.
+
+Also, please refer to each LICENSE.<component>.txt file, which is located in
+the 'license' directory of the distribution file, for the license terms of the
+components that this product depends on.
+
+-------------------------------------------------------------------------------
+
+This product is heavily influenced by Netty.
+
+  * LICENSE (Apache License 2.0):
+    * https://github.com/netty/netty/blob/4.1/LICENSE.txt
+  * HOMEPAGE:
+    * https://netty.io
+
+---
+
+This product contains a derivation of the Tony Stone's 'process_test_files.rb'.
+
+  * LICENSE (Apache License 2.0):
+    * https://www.apache.org/licenses/LICENSE-2.0
+  * HOMEPAGE:
+    * https://codegists.com/snippet/ruby/generate_xctest_linux_runnerrb_tonystone_ruby
+
+---
+
+The unit tests make use of 'hpack-test-case' by jxck, summerwind, kazu-yamamoto, and tatsuhiro-t.
+
+  * LICENSE (MIT):
+    * https://opensource.org/licenses/MIT
+  * HOMEPAGE:
+    * https://github.com/http2jp/hpack-test-case
+
+---
+
+This product contains a fuzz testing harness derived from Swift Protobuf.
+
+  * LICENSE (Apache License 2.0):
+    * https://github.com/apple/swift-protobuf/blob/main/LICENSE.txt
+  * HOMEPAGE:
+    * https://github.com/apple/swift-protobuf
+
+---
+
+This product contains a graceful shutdown connection manager derived from gRPC Swift NIO Transport.
+
+  * LICENSE (Apache License 2.0):
+    * https://github.com/grpc/grpc-swift-nio-transport/blob/main/LICENSE
+  * HOMEPAGE:
+    * https://github.com/gRPC/gRPC-swift-nio-transport
+```
+
 ### swift-nio-ssl
 
 ```
@@ -959,33 +1102,6 @@ to be subject to copyright, resulting in confusion over whether it
 negated the permissions granted in the license. In the spirit of
 permissive licensing, and of not having licensing issues being an
 obstacle to adoption, that text has been removed.
-```
-
-### libcurl 8.15.0
-
-```
-COPYRIGHT AND PERMISSION NOTICE
-
-Copyright (c) 1996 - 2025, Daniel Stenberg, <daniel@haxx.se>, and many
-contributors, see the THANKS file.
-
-All rights reserved.
-
-Permission to use, copy, modify, and distribute this software for any purpose
-with or without fee is hereby granted, provided that the above copyright
-notice and this permission notice appear in all copies.
-
-THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
-IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
-FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT OF THIRD PARTY RIGHTS. IN
-NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM,
-DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR
-OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE
-OR OTHER DEALINGS IN THE SOFTWARE.
-
-Except as contained in this notice, the name of a copyright holder shall not
-be used in advertising or otherwise to promote the sale, use or other dealings
-in this Software without prior written authorization of the copyright holder.
 ```
 
 ### zlib 1.3.1

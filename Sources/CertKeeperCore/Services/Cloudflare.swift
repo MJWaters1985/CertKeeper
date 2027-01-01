@@ -1,7 +1,4 @@
 import Foundation
-#if canImport(FoundationNetworking)
-import FoundationNetworking
-#endif
 
 /// Cloudflare DNS API client, scoped to what DNS-01 needs.
 /// The token needs `Zone:Read` and `DNS:Edit` for the relevant zones.
@@ -37,23 +34,20 @@ public struct CloudflareClient: Sendable {
     public struct CreatedRecord: Sendable, Hashable { public let zoneID: String; public let recordID: String; public let name: String }
 
     let token: String
-    let session: URLSession
+    let send: OutboundHTTP.Send
     let base = URL(string: "https://api.cloudflare.com/client/v4/")!
 
-    public init(token: String, session: URLSession = .shared) {
+    public init(token: String, send: @escaping OutboundHTTP.Send = OutboundHTTP.send) {
         self.token = token
-        self.session = session
+        self.send = send
     }
 
     private func request<T: Decodable>(_ method: String, _ path: String, query: [URLQueryItem] = [], body: [String: Any]? = nil) async throws -> Envelope<T> {
         var comps = URLComponents(url: base.appendingPathComponent(path), resolvingAgainstBaseURL: false)!
         if !query.isEmpty { comps.queryItems = query }
-        var req = URLRequest(url: comps.url!)
-        req.httpMethod = method
-        req.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
-        req.setValue("application/json", forHTTPHeaderField: "Content-Type")
-        if let body { req.httpBody = try JSONSerialization.data(withJSONObject: body) }
-        let (data, _) = try await session.data(for: req)
+        let data = try await send(.init(method, comps.url!,
+                                        headers: ["Authorization": "Bearer \(token)", "Content-Type": "application/json"],
+                                        body: try body.map { try JSONSerialization.data(withJSONObject: $0) })).body
         let env: Envelope<T>
         do {
             env = try JSONDecoder().decode(Envelope<T>.self, from: data)

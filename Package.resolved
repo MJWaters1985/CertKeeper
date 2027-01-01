@@ -1,13 +1,13 @@
 {
-  "originHash" : "f61adfe129924bcd8b1da3b7099d7e5f13252df77f023f1f63b58db8a975beff",
+  "originHash" : "d5d7c42ea57a290191665b2403bd9d403287f2acc1ccb2e2b1edbce0405c6b82",
   "pins" : [
     {
       "identity" : "async-http-client",
       "kind" : "remoteSourceControl",
       "location" : "https://github.com/swift-server/async-http-client.git",
       "state" : {
-        "revision" : "d2dfb39bcb0fafd1834ec6e6334c1755360f856e",
-        "version" : "1.37.0"
+        "revision" : "d60edb0b2dba4d9f39dce0405e109bd613c3f1e3",
+        "version" : "1.37.1"
       }
     },
     {

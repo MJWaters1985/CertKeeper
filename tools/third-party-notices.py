@@ -17,7 +17,7 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 CHECKOUTS = os.path.join(ROOT, ".build", "checkouts")
 
 # Swift packages compiled into the server. All are Apache License 2.0.
-SERVER = ["swift-certificates", "swift-asn1", "swift-crypto",
+SERVER = ["async-http-client", "swift-nio-http2", "swift-algorithms", "swift-numerics", "swift-certificates", "swift-asn1", "swift-crypto",
     "hummingbird", "swift-nio", "swift-nio-ssl", "swift-nio-extras", "swift-http-types", "swift-log",
     "swift-metrics", "swift-distributed-tracing", "swift-service-context", "swift-service-lifecycle",
     "swift-configuration", "swift-async-algorithms", "swift-collections", "swift-atomics", "swift-system",
@@ -26,8 +26,7 @@ SERVER = ["swift-certificates", "swift-asn1", "swift-crypto",
 # Linked into the server's static Linux binary from Swift's static Linux SDK.
 C_LIBRARIES = [
     ("musl", "the C library", "MIT", "musl.txt", "https://musl.libc.org"),
-    ("libcurl 8.15.0", "HTTP client behind URLSession", "curl license (MIT/X derivative)", "curl.txt", "https://curl.se"),
-    ("zlib 1.3.1", "compression, used by libcurl", "zlib license", "zlib.txt", "https://zlib.net"),
+    ("zlib 1.3.1", "compression, used by the HTTP client", "zlib license", "zlib.txt", "https://zlib.net"),
     ("ICU 76 and its Unicode data", "used by Foundation", "Unicode License v3, plus the third-party terms in the file",
      "icu.txt", "https://icu.unicode.org"),
     ("mimalloc", "memory allocator", "MIT", "mimalloc.txt", "https://github.com/microsoft/mimalloc"),

@@ -1,8 +1,5 @@
 import Crypto
 import Foundation
-#if canImport(FoundationNetworking)
-import FoundationNetworking
-#endif
 
 /// Minimal RFC 8555 ACME client supporting the dns-01 challenge.
 public actor ACMEClient {
@@ -72,16 +69,16 @@ public actor ACMEClient {
 
     private let directoryURL: URL
     private let accountKey: P256.Signing.PrivateKey
-    private let session: URLSession
+    private let send: OutboundHTTP.Send
     private var directory: Directory?
     private var nonce: String?
     public private(set) var accountURL: URL?
 
-    public init(directoryURL: URL, accountKeyPEM: String, accountURL: URL?, session: URLSession = .shared) throws {
+    public init(directoryURL: URL, accountKeyPEM: String, accountURL: URL?, send: @escaping OutboundHTTP.Send = OutboundHTTP.send) throws {
         self.directoryURL = directoryURL
         self.accountKey = try P256.Signing.PrivateKey(pemRepresentation: accountKeyPEM)
         self.accountURL = accountURL
-        self.session = session
+        self.send = send
     }
 
     public static func newAccountKeyPEM() -> String { P256.Signing.PrivateKey().pemRepresentation }
@@ -115,9 +112,9 @@ public actor ACMEClient {
 
     private func loadDirectory() async throws -> Directory {
         if let directory { return directory }
-        let (data, response) = try await session.data(from: directoryURL)
-        try Self.check(response, data)
-        let d = try JSONDecoder().decode(Directory.self, from: data)
+        let response = try await send(.init("GET", directoryURL))
+        try Self.check(response)
+        let d = try JSONDecoder().decode(Directory.self, from: response.body)
         directory = d
         return d
     }
@@ -126,17 +123,15 @@ public actor ACMEClient {
 
     private func freshNonce() async throws -> String {
         if let n = nonce { nonce = nil; return n }
-        var req = URLRequest(url: try await loadDirectory().newNonce)
-        req.httpMethod = "HEAD"
-        let (_, response) = try await session.data(for: req)
-        guard let n = (response as? HTTPURLResponse)?.value(forHTTPHeaderField: "Replay-Nonce") else {
+        let response = try await send(.init("HEAD", try await loadDirectory().newNonce))
+        guard let n = response.header("Replay-Nonce") else {
             throw ACMEError.missingHeader("Replay-Nonce")
         }
         return n
     }
 
     /// Signed POST. `payload == nil` produces a POST-as-GET (empty payload).
-    private func post(_ url: URL, payload: (any Encodable)?, useJWK: Bool = false, attempt: Int = 0) async throws -> (Data, HTTPURLResponse) {
+    private func post(_ url: URL, payload: (any Encodable)?, useJWK: Bool = false, attempt: Int = 0) async throws -> OutboundHTTP.Response {
         var protected: [String: Any] = ["alg": "ES256", "nonce": try await freshNonce(), "url": url.absoluteString]
         if useJWK || accountURL == nil {
             protected["jwk"] = Self.jwk(for: accountKey.publicKey)
@@ -149,30 +144,25 @@ public actor ACMEClient {
         let signature = try accountKey.signature(for: signingInput).rawRepresentation.base64URL
         let body = ["protected": protectedB64, "payload": payloadB64, "signature": signature]
 
-        var req = URLRequest(url: url)
-        req.httpMethod = "POST"
-        req.setValue("application/jose+json", forHTTPHeaderField: "Content-Type")
-        req.httpBody = try JSONSerialization.data(withJSONObject: body)
-        let (data, response) = try await session.data(for: req)
-        let http = response as! HTTPURLResponse
-        if let n = http.value(forHTTPHeaderField: "Replay-Nonce") { nonce = n }
+        let response = try await send(.init("POST", url, headers: ["Content-Type": "application/jose+json"],
+                                            body: try JSONSerialization.data(withJSONObject: body)))
+        if let n = response.header("Replay-Nonce") { nonce = n }
 
-        if http.statusCode >= 400,
-           var problem = try? JSONDecoder().decode(Problem.self, from: data) {
+        if response.status >= 400,
+           var problem = try? JSONDecoder().decode(Problem.self, from: response.body) {
             if problem.type == "urn:ietf:params:acme:error:badNonce", attempt < 3 {
                 return try await post(url, payload: payload, useJWK: useJWK, attempt: attempt + 1)
             }
-            problem.status = http.statusCode
+            problem.status = response.status
             throw problem
         }
-        try Self.check(http, data)
-        return (data, http)
+        try Self.check(response)
+        return response
     }
 
-    private static func check(_ response: URLResponse, _ data: Data) throws {
-        guard let http = response as? HTTPURLResponse else { return }
-        guard (200..<300).contains(http.statusCode) else {
-            throw ACMEError.http(http.statusCode, String(decoding: data.prefix(2000), as: UTF8.self))
+    private static func check(_ response: OutboundHTTP.Response) throws {
+        guard (200..<300).contains(response.status) else {
+            throw ACMEError.http(response.status, String(decoding: response.body.prefix(2000), as: UTF8.self))
         }
     }
 
@@ -188,8 +178,8 @@ public actor ACMEClient {
         }
         let dir = try await loadDirectory()
         let contact = email.isEmpty ? [] : ["mailto:\(email)"]
-        let (_, http) = try await post(dir.newAccount, payload: NewAccount(contact: contact), useJWK: true)
-        guard let loc = http.value(forHTTPHeaderField: "Location"), let url = URL(string: loc) else {
+        let response = try await post(dir.newAccount, payload: NewAccount(contact: contact), useJWK: true)
+        guard let loc = response.header("Location"), let url = URL(string: loc) else {
             throw ACMEError.missingHeader("Location")
         }
         accountURL = url
@@ -201,19 +191,19 @@ public actor ACMEClient {
     public func newOrder(domains: [String]) async throws -> (Order, URL) {
         struct NewOrder: Encodable { let identifiers: [Identifier] }
         let dir = try await loadDirectory()
-        let (data, http) = try await post(dir.newOrder, payload: NewOrder(identifiers: domains.map { .init(type: "dns", value: $0) }))
-        guard let loc = http.value(forHTTPHeaderField: "Location"), let url = URL(string: loc) else {
+        let response = try await post(dir.newOrder, payload: NewOrder(identifiers: domains.map { .init(type: "dns", value: $0) }))
+        guard let loc = response.header("Location"), let url = URL(string: loc) else {
             throw ACMEError.missingHeader("Location")
         }
-        return (try JSONDecoder().decode(Order.self, from: data), url)
+        return (try JSONDecoder().decode(Order.self, from: response.body), url)
     }
 
     public func order(at url: URL) async throws -> Order {
-        try JSONDecoder().decode(Order.self, from: try await post(url, payload: nil).0)
+        try JSONDecoder().decode(Order.self, from: try await post(url, payload: nil).body)
     }
 
     public func authorization(at url: URL) async throws -> Authorization {
-        try JSONDecoder().decode(Authorization.self, from: try await post(url, payload: nil).0)
+        try JSONDecoder().decode(Authorization.self, from: try await post(url, payload: nil).body)
     }
 
     public func respond(to challenge: Challenge) async throws {
@@ -277,11 +267,11 @@ public actor ACMEClient {
     public func downloadCertificate(_ url: URL, attempts: Int = 20, retryDelay: Duration = .seconds(3)) async throws -> String {
         for _ in 1..<max(attempts, 1) {
             do {
-                return String(decoding: try await post(url, payload: nil).0, as: UTF8.self)
+                return String(decoding: try await post(url, payload: nil).body, as: UTF8.self)
             } catch let problem as Problem where problem.status == 404 {
                 try await Task.sleep(for: retryDelay)
             }
         }
-        return String(decoding: try await post(url, payload: nil).0, as: UTF8.self)
+        return String(decoding: try await post(url, payload: nil).body, as: UTF8.self)
     }
 }

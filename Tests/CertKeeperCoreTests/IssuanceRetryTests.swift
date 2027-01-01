@@ -1,40 +1,31 @@
 import Foundation
-#if canImport(FoundationNetworking)
-import FoundationNetworking
-#endif
 import Testing
 @testable import CertKeeperCore
 
 /// An ACME server whose certificate and finalize URLs answer with `replies` in turn, repeating the last.
-private final class ACMEStub: URLProtocol, @unchecked Sendable {
+private enum ACMEStub {
     nonisolated(unsafe) static var replies: [(Int, String)] = []
     nonisolated(unsafe) static var downloads = 0
     /// The order's status on each request, repeating the last.
     nonisolated(unsafe) static var orderStatuses: [String] = []
     nonisolated(unsafe) static var orderReads = 0
 
-    override class func canInit(with request: URLRequest) -> Bool { true }
-    override class func canonicalRequest(for request: URLRequest) -> URLRequest { request }
-    override func startLoading() {
+    static let send: OutboundHTTP.Send = { request in
         var (status, body) = (200, "")
-        switch request.url!.path {
+        switch request.url.path {
         case "/directory":
             body = #"{"newNonce":"https://acme.test/nonce","newAccount":"https://acme.test/account","newOrder":"https://acme.test/order"}"#
         case "/order/1":
-            let s = Self.orderStatuses[min(Self.orderReads, Self.orderStatuses.count - 1)]
-            Self.orderReads += 1
+            let s = orderStatuses[min(orderReads, orderStatuses.count - 1)]
+            orderReads += 1
             body = #"{"status":"\#(s)","authorizations":[],"finalize":"https://acme.test/finalize"}"#
         case "/cert", "/finalize":
-            (status, body) = Self.replies[min(Self.downloads, Self.replies.count - 1)]
-            Self.downloads += 1
+            (status, body) = replies[min(downloads, replies.count - 1)]
+            downloads += 1
         default: break
         }
-        client?.urlProtocol(self, didReceive: HTTPURLResponse(url: request.url!, statusCode: status, httpVersion: nil, headerFields: ["Replay-Nonce": "n"])!,
-                            cacheStoragePolicy: .notAllowed)
-        client?.urlProtocol(self, didLoad: Data(body.utf8))
-        client?.urlProtocolDidFinishLoading(self)
+        return .init(status: status, headers: ["Replay-Nonce": "n"], body: Data(body.utf8))
     }
-    override func stopLoading() {}
 }
 
 @Suite(.serialized) struct IssuanceRetryTests {
@@ -44,10 +35,8 @@ private final class ACMEStub: URLProtocol, @unchecked Sendable {
         ACMEStub.replies = replies
         ACMEStub.downloads = 0
         ACMEStub.orderReads = 0
-        let config = URLSessionConfiguration.ephemeral
-        config.protocolClasses = [ACMEStub.self]
         return try ACMEClient(directoryURL: URL(string: "https://acme.test/directory")!, accountKeyPEM: ACMEClient.newAccountKeyPEM(),
-                                  accountURL: URL(string: "https://acme.test/account/1")!, session: URLSession(configuration: config))
+                                  accountURL: URL(string: "https://acme.test/account/1")!, send: ACMEStub.send)
     }
 
     private func download(_ replies: [(Int, String)]) async throws -> String {

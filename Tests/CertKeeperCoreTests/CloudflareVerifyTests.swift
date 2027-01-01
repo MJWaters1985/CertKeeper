@@ -1,32 +1,17 @@
 import Foundation
-#if canImport(FoundationNetworking)
-import FoundationNetworking
-#endif
 import Testing
 @testable import CertKeeperCore
 
 /// Serves canned Cloudflare API responses keyed by request path.
-final class CloudflareStub: URLProtocol, @unchecked Sendable {
+enum CloudflareStub {
     nonisolated(unsafe) static var routes: [String: (Int, String)] = [:]
     nonisolated(unsafe) static var seen: [String] = []
 
-    override class func canInit(with request: URLRequest) -> Bool { true }
-    override class func canonicalRequest(for request: URLRequest) -> URLRequest { request }
-    override func startLoading() {
-        let path = request.url!.path.replacingOccurrences(of: "/client/v4/", with: "")
-        Self.seen.append(path)
-        let (status, body) = Self.routes[path] ?? (404, #"{"success":false,"errors":[{"code":7003,"message":"No route"}],"result":null}"#)
-        client?.urlProtocol(self, didReceive: HTTPURLResponse(url: request.url!, statusCode: status, httpVersion: nil, headerFields: nil)!,
-                            cacheStoragePolicy: .notAllowed)
-        client?.urlProtocol(self, didLoad: Data(body.utf8))
-        client?.urlProtocolDidFinishLoading(self)
-    }
-    override func stopLoading() {}
-
-    static func session() -> URLSession {
-        let config = URLSessionConfiguration.ephemeral
-        config.protocolClasses = [CloudflareStub.self]
-        return URLSession(configuration: config)
+    static let send: OutboundHTTP.Send = { request in
+        let path = request.url.path.replacingOccurrences(of: "/client/v4/", with: "")
+        seen.append(path)
+        let (status, body) = routes[path] ?? (404, #"{"success":false,"errors":[{"code":7003,"message":"No route"}],"result":null}"#)
+        return .init(status: status, body: Data(body.utf8))
     }
 }
 
@@ -38,7 +23,7 @@ final class CloudflareStub: URLProtocol, @unchecked Sendable {
     @Test func userToken() async throws {
         CloudflareStub.routes = ["user/tokens/verify": active, "zones": zones]
         CloudflareStub.seen = []
-        let v = try await CloudflareClient(token: "t", session: CloudflareStub.session()).verifyToken()
+        let v = try await CloudflareClient(token: "t", send: CloudflareStub.send).verifyToken()
         #expect(v.status == "active")
         #expect(v.accountName == nil)
         #expect(v.zones.map(\.name) == ["example.com"])
@@ -48,7 +33,7 @@ final class CloudflareStub: URLProtocol, @unchecked Sendable {
     @Test func accountOwnedTokenFallsBackToAccountEndpoint() async throws {
         CloudflareStub.routes = ["user/tokens/verify": invalid, "zones": zones, "accounts/acc1/tokens/verify": active]
         CloudflareStub.seen = []
-        let v = try await CloudflareClient(token: "t", session: CloudflareStub.session()).verifyToken()
+        let v = try await CloudflareClient(token: "t", send: CloudflareStub.send).verifyToken()
         #expect(v.status == "active")
         #expect(v.accountName == "Example Account")
         #expect(CloudflareStub.seen.contains("accounts/acc1/tokens/verify"))
@@ -58,7 +43,7 @@ final class CloudflareStub: URLProtocol, @unchecked Sendable {
         CloudflareStub.routes = ["user/tokens/verify": invalid, "zones": invalid]
         CloudflareStub.seen = []
         do {
-            _ = try await CloudflareClient(token: "bad", session: CloudflareStub.session()).verifyToken()
+            _ = try await CloudflareClient(token: "bad", send: CloudflareStub.send).verifyToken()
             Issue.record("expected an error")
         } catch let e as CloudflareClient.CloudflareError {
             #expect(e.codes == [1000])

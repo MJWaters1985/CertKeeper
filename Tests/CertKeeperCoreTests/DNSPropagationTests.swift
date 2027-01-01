@@ -1,7 +1,4 @@
 import Foundation
-#if canImport(FoundationNetworking)
-import FoundationNetworking
-#endif
 import Testing
 @testable import CertKeeperCore
 
@@ -21,23 +18,17 @@ private actor FakeDNS {
 }
 
 /// Serves one canned DNS-over-HTTPS response per host.
-private final class DoHStub: URLProtocol, @unchecked Sendable {
+private enum DoHStub {
     static let routes: [String: (Int, String)] = [
         "found.test": (200, #"{"Status":0,"Answer":[{"type":5,"data":"alias."},{"type":16,"data":"\"abc\""}]}"#),
         "missing.test": (200, #"{"Status":3}"#),
         "refused.test": (403, #"{"Status":0}"#),
         "blockpage.test": (200, "<html>Blocked</html>"),
     ]
-    override class func canInit(with request: URLRequest) -> Bool { true }
-    override class func canonicalRequest(for request: URLRequest) -> URLRequest { request }
-    override func startLoading() {
-        let (status, body) = Self.routes[request.url!.host!]!
-        client?.urlProtocol(self, didReceive: HTTPURLResponse(url: request.url!, statusCode: status, httpVersion: nil, headerFields: nil)!,
-                            cacheStoragePolicy: .notAllowed)
-        client?.urlProtocol(self, didLoad: Data(body.utf8))
-        client?.urlProtocolDidFinishLoading(self)
+    static let send: OutboundHTTP.Send = { request in
+        let (status, body) = routes[request.url.host!]!
+        return .init(status: status, body: Data(body.utf8))
     }
-    override func stopLoading() {}
 }
 
 @Suite struct DNSPropagationTests {
@@ -133,11 +124,8 @@ private final class DoHStub: URLProtocol, @unchecked Sendable {
     }
 
     @Test func onlyRealDNSAnswersCount() async throws {
-        let config = URLSessionConfiguration.ephemeral
-        config.protocolClasses = [DoHStub.self]
-        let session = URLSession(configuration: config)
         func values(_ host: String) async throws -> [String] {
-            try await DNSPropagation.txtValues(name: "example.com", resolver: "https://\(host)/q", session: session)
+            try await DNSPropagation.txtValues(name: "example.com", resolver: "https://\(host)/q", send: DoHStub.send)
         }
         #expect(try await values("found.test") == ["abc"])
         #expect(try await values("missing.test") == [])
