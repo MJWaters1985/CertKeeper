@@ -171,7 +171,10 @@ rather than lose the secrets; set it back.
 |---|---|
 | The setup code is gone from the log | Restart CertKeeper; a new code is printed until an account exists |
 | Forgot the password | Stop CertKeeper, delete `users.json` in `/config` and start it: a new setup code is printed. Nothing else is lost |
-| *Too many failed logins* | Wait: after five wrong passwords from one address, it's locked out for 30 seconds, doubling up to 15 minutes. Restarting clears it |
+| *Too many failed logins* | Wait: after five wrong passwords from one address, it's locked out for 30 seconds, doubling up to 15 minutes. Restarting clears it. A browser that has signed in before is counted separately, so it isn't locked out by others |
+| A deploy is *refusing to install* a file | The path goes through a symbolic link in a folder that users other than root can change, so the link could point anywhere. Set the deployment's path to the real file |
+| A deploy is *refusing to replace* a file | The file at that path isn't a certificate or key, so the path is probably wrong. If it's right, delete or empty the file and deploy again |
+| Discovery is *skipping an nginx instance* | Users other than root can change its configuration or the folder it's in. Make both writable by root only, then discover again |
 | The browser says the certificate isn't trusted | Expected with the self-signed certificate; see [HTTPS](#https-for-the-web-interface). With a managed certificate, use the name on it, not the IP address |
 | The log says the web interface's certificate couldn't be loaded | CertKeeper fell back to its self-signed certificate. Fix the files it names, and it switches over within a minute |
 | *No Cloudflare zone accessible to this token contains …* | The token can't see the zone of that name; see [the token's permissions](cloudflare-token.md) |

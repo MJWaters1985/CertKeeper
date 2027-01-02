@@ -158,7 +158,7 @@ struct FakeQBHost {
         defer { host.cleanup() }
         let cert = host.home.appendingPathComponent("certs/bt.crt").path, key = host.home.appendingPathComponent("certs/bt.key").path
         try host.writeCert(cert)
-        try "old key".write(toFile: key, atomically: true, encoding: .utf8)
+        try "-----BEGIN old key".write(toFile: key, atomically: true, encoding: .utf8)
         let (leaf, keyPEM) = try selfSigned(["bt.example.com"])
         var c = ManagedCertificate(name: "bt.example.com", domains: ["bt.example.com"])
         c.leafPEM = leaf

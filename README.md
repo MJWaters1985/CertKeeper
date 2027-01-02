@@ -168,7 +168,8 @@ also holds the secrets (the Cloudflare token, ACME account key, certificate priv
 and PKCS#12 passwords), encrypted with PBKDF2-SHA256 (600,000 iterations) and AES-256-GCM. Without one it
 holds no passwords or keys.
 
-**Import** shows what the file contains and asks before replacing the current configuration. The current
+**Import** shows what the file contains and asks before replacing the current configuration. Only import files
+you exported yourself: a configuration can contain commands that run on your hosts. The current
 inventory is first saved to `inventory.before-import-<time>.json` in `/config`, and the activity log is kept.
 The log then lists any certificates without a private key (issue them again before deploying) and hosts
 without a password.

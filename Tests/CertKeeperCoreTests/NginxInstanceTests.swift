@@ -50,10 +50,12 @@ struct FakeKVM {
     }
 
     /// Registers `pid` in the fake /proc with an nginx process title.
-    func addProcess(_ pid: Int32, _ title: String) throws {
+    func addProcess(_ pid: Int32, _ title: String, uid: uid_t = getuid(), exe: String = "/usr/sbin/nginx") throws {
         let d = proc.appendingPathComponent(String(pid))
         try FileManager.default.createDirectory(at: d, withIntermediateDirectories: true)
         try title.write(to: d.appendingPathComponent("cmdline"), atomically: true, encoding: .utf8)
+        try "Name:\tnginx\nUid:\t\(uid)\t\(uid)\t\(uid)\t\(uid)\n".write(to: d.appendingPathComponent("status"), atomically: true, encoding: .utf8)
+        try FileManager.default.createSymbolicLink(atPath: d.appendingPathComponent("exe").path, withDestinationPath: exe)
     }
 
     func masterTitle() -> String {

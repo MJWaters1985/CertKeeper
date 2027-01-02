@@ -659,6 +659,7 @@ async function importFlow(input) {
           clear(out).append(h('p', { text: `The file (exported ${fmtDate(s.exportedAt)}) has ${s.hosts} hosts, ${s.certificates} certificates and ${s.deployments} deployments` +
             (s.secretsInFile ? `, and ${s.secretsImported} of ${s.secretsInFile} secrets will be imported.` : ', without secrets.') +
             ` It replaces the current ${cur.hosts.length} hosts, ${cur.certificates.length} certificates and ${cur.deployments.length} deployments. A backup is saved first.` }),
+            ...(s.customCommands ? [h('p', { class: 'error-text', text: `It contains commands that will run on your hosts (deployments with their own commands: ${s.customCommands}). Only import a file you exported yourself.` })] : []),
             h('div', { class: 'form-actions' }, h('button', { class: 'primary danger', text: 'Replace configuration', onclick: async () => {
               const done = await act(() => api('POST', '/api/config/import', { file: data, password: password.value || null, confirm: true }), 'Configuration imported');
               if (done) { close(); messageModal('Configuration imported', done.message || 'Done.'); input.value = ''; }

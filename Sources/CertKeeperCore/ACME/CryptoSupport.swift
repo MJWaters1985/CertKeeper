@@ -135,6 +135,8 @@ public enum CertCrypto {
 
     private static func ipString(_ bytes: ArraySlice<UInt8>) -> String {
         if bytes.count == 4 { return bytes.map(String.init).joined(separator: ".") }
+        // Servers choose what's in their certificates: an address can have any length.
+        guard bytes.count == 16 else { return "invalid address " + Data(bytes).hex }
         return stride(from: bytes.startIndex, to: bytes.endIndex, by: 2)
             .map { String(format: "%x", (UInt16(bytes[$0]) << 8) | UInt16(bytes[$0 + 1])) }
             .joined(separator: ":")

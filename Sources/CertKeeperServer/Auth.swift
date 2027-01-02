@@ -1,5 +1,6 @@
 import Crypto
 import _CryptoExtras
+import CertKeeperCore
 import Foundation
 
 /// The single administrator account, sessions and login throttling.
@@ -31,7 +32,14 @@ final class Auth: @unchecked Sendable {
     private(set) var setupCode: String?
     /// Keyed by the token's SHA-256, so a memory dump doesn't hand out usable tokens.
     private var sessions: [String: (username: String, expires: Date)] = [:]
-    private var failures: [String: (count: Int, lockedUntil: Date)] = [:]
+    /// Recent sign-in attempts that haven't succeeded, by browser or address (see `logIn`).
+    private var failures: [String: (count: Int, lockedUntil: Date, last: Date)] = [:]
+    private var checksRunning = 0
+    private var failureLog: (since: Date, count: Int) = (.distantPast, 0)
+
+    /// Passwords checked at once for browsers that never signed in. Each check keeps a core busy.
+    static let maxChecks = 4
+    static let maxTracked = 10_000
 
     init(usersFile: URL) throws {
         url = usersFile
@@ -63,29 +71,108 @@ final class Auth: @unchecked Sendable {
         return newSession(for: name)
     }
 
-    /// Checks the password; returns a session token. Repeated failures from one address lock it out
-    /// for a while (30 s after five, doubling up to 15 minutes).
-    func logIn(username: String, password: String, from address: String) throws -> String {
+    /// Checks the password; returns a session token. Repeated failures lock the sender out for a while
+    /// (30 s after five, doubling up to 15 minutes). A browser that has signed in before presents its
+    /// device cookie and is counted on its own, so someone guessing from the same address (everyone,
+    /// behind a reverse proxy) can't lock it out. Everyone else is counted by address.
+    func logIn(username: String, password: String, from address: String, device: String? = nil, now: Date = Date()) throws -> String {
         lock.lock()
-        if let f = failures[address], f.lockedUntil > Date() {
+        guard let current = user else { lock.unlock(); throw AuthError("Wrong username or password") }
+        let known = device.flatMap { Self.verifyDevice($0, for: current) ? $0 : nil }
+        let key = known.map { "device " + $0 } ?? Self.network(of: address)
+        if let f = failures[key], f.lockedUntil > now {
             lock.unlock()
-            let wait = Int(f.lockedUntil.timeIntervalSinceNow.rounded(.up))
+            let wait = Int(f.lockedUntil.timeIntervalSince(now).rounded(.up))
             throw AuthError("Too many failed logins. Try again in \(wait) seconds.", retryAfter: wait)
         }
-        let current = user
+        guard known != nil || checksRunning < Self.maxChecks else {
+            lock.unlock()
+            throw AuthError("Too many sign-ins at once. Try again in a moment.", retryAfter: 1)
+        }
+        // Counted as a failure before the password is checked, so that guesses sent together can't all
+        // get in ahead of the lockout. Success clears it.
+        let count = (failures[key]?.count ?? 0) + 1
+        let lockout = count >= 5 ? min(30 * pow(2, Double(min(count, 20) - 5)), 900) : 0
+        failures[key] = (count, now.addingTimeInterval(lockout), now)
+        pruneFailures(now: now)
+        checksRunning += 1
         lock.unlock()
-        // Verify outside the lock: PBKDF2 takes a moment.
-        let ok = current.map { $0.username == username && Self.verify(password, against: $0.passwordHash) } ?? false
+
+        // Outside the lock, because PBKDF2 takes a moment. The password is checked even when the
+        // username is wrong, or the quicker answer would tell which names exist.
+        let passwordOK = Self.verify(password, against: current.passwordHash)
         lock.lock()
         defer { lock.unlock() }
-        guard ok, let current else {
-            let count = (failures[address]?.count ?? 0) + 1
-            let lockout = count >= 5 ? min(30 * pow(2, Double(count - 5)), 900) : 0
-            failures[address] = (count, Date().addingTimeInterval(lockout))
+        checksRunning -= 1
+        guard passwordOK, username == current.username, user?.passwordHash == current.passwordHash else {
             throw AuthError("Wrong username or password")
         }
-        failures[address] = nil
+        failures[key] = nil
         return newSession(for: current.username)
+    }
+
+    /// Call with `lock` held. Forgets senders that have been quiet for an hour, and the oldest ones
+    /// when there are too many.
+    private func pruneFailures(now: Date) {
+        guard failures.count > 1000 else { return }
+        failures = failures.filter { now.timeIntervalSince($0.value.last) < 3600 }
+        guard failures.count > Self.maxTracked else { return }
+        for (key, _) in failures.sorted(by: { $0.value.last < $1.value.last }).prefix(failures.count - Self.maxTracked / 2) { failures[key] = nil }
+    }
+
+    /// The address, or for IPv6 its /64 network, since one machine can use any address in it.
+    static func network(of address: String) -> String {
+        var bytes = [UInt8](repeating: 0, count: 16)
+        let plain = address.split(separator: "%").first.map(String.init) ?? address
+        guard plain.contains(":"), inet_pton(AF_INET6, plain, &bytes) == 1 else { return address }
+        if bytes[..<10].allSatisfy({ $0 == 0 }) && bytes[10] == 0xff && bytes[11] == 0xff {
+            return bytes[12...].map(String.init).joined(separator: ".")
+        }
+        return Data(bytes[..<8]).base64EncodedString() + "/64"
+    }
+
+    // MARK: Device cookies
+
+    /// A cookie value proving that a browser has signed in. It's signed with a key derived from the
+    /// password hash: nothing needs storing, and changing the password voids it.
+    func deviceToken() -> String? {
+        lock.lock()
+        defer { lock.unlock() }
+        guard let user else { return nil }
+        let id = Self.randomBytes(16).base64URL
+        return id + "." + Self.deviceSignature(id, for: user)
+    }
+
+    private static func verifyDevice(_ token: String, for user: User) -> Bool {
+        let parts = token.split(separator: ".").map(String.init)
+        guard parts.count == 2, parts[0].count <= 32 else { return false }
+        let expected = Array(deviceSignature(parts[0], for: user).utf8), actual = Array(parts[1].utf8)
+        return actual.count == expected.count && zip(actual, expected).reduce(0) { $0 | ($1.0 ^ $1.1) } == 0
+    }
+
+    private static func deviceSignature(_ id: String, for user: User) -> String {
+        let key = SymmetricKey(data: SHA256.hash(data: Data("certkeeper device cookie\n\(user.passwordHash)".utf8)))
+        return Data(HMAC<SHA256>.authenticationCode(for: Data(id.utf8), using: key)).base64URL
+    }
+
+    // MARK: Logging failures
+
+    enum FailureLogging { case log, logLast, skip }
+
+    /// Whether to log a failed sign-in: at most 20 in ten minutes, so that guessing can't push
+    /// everything else out of the activity log.
+    func failureLogging(now: Date = Date()) -> FailureLogging {
+        lock.lock()
+        defer { lock.unlock() }
+        if now.timeIntervalSince(failureLog.since) > 600 { failureLog = (now, 0) }
+        failureLog.count += 1
+        return failureLog.count <= 20 ? .log : failureLog.count == 21 ? .logLast : .skip
+    }
+
+    /// Text typed by someone who isn't signed in, made safe to log: one line, at most 64 characters.
+    static func loggable(_ s: String) -> String {
+        let line = DeployScripts.oneLine(String(s.prefix(65)))
+        return line.count > 64 ? line.prefix(64) + "…" : line
     }
 
     /// The signed-in username for a session token, extending the session.

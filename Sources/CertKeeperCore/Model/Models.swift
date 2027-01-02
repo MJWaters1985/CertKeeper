@@ -43,6 +43,17 @@ public struct ManagedHost: Codable, Identifiable, Hashable, Sendable {
 
     public var isDeviceAPI: Bool { connection == .deviceAPI }
 
+    /// What's wrong with the connection settings, if anything. Address and username end up on ssh's
+    /// command line, where one starting with "-" would be taken for an option.
+    public var connectionProblem: String? {
+        func odd(_ s: String) -> Bool { s.hasPrefix("-") || s != DeployScripts.oneLine(s) }
+        if address.isEmpty { return "Enter the host's address" }
+        if odd(address) || address.contains(where: \.isWhitespace) { return "That address isn't valid" }
+        if odd(username) { return "That username isn't valid" }
+        if !(1...65535).contains(port) { return "Port must be 1–65535" }
+        return nil
+    }
+
     public init(name: String, address: String, port: Int = 22, username: String = "root") {
         self.name = name
         self.address = address
@@ -239,6 +250,9 @@ public struct Deployment: Codable, Identifiable, Hashable, Sendable {
     public func option(_ key: DeploymentOption) -> String { options[key.rawValue] ?? key.defaultValue }
     public func flag(_ key: DeploymentOption) -> Bool { option(key) == "true" }
 
+    /// Whether the user gave this deployment commands of their own to run on the host.
+    public var hasCustomCommands: Bool { scriptOverride != nil || !option(.reloadCommand).isEmpty }
+
     public var isPKCS12: Bool { kind == .containerApp && option(.certFormat) == "pkcs12" }
 
     /// TrueNAS catalog apps this deployment points at the certificate.
@@ -343,6 +357,31 @@ public struct AppSettings: Codable, Hashable, Sendable {
 
     public var effectiveLogRetentionDays: Int {
         min(max(logRetentionDays ?? Self.defaultLogRetentionDays, Self.logRetentionRange.lowerBound), Self.logRetentionRange.upperBound)
+    }
+
+    public static let renewDaysRange = 1...60
+    public static let checkIntervalRange = 1...168
+    public static let dnsTimeoutRange = 30...3600
+
+    /// The same settings with every number inside its range.
+    public func clamped() -> AppSettings {
+        func clamp(_ value: Int, _ range: ClosedRange<Int>) -> Int { min(max(value, range.lowerBound), range.upperBound) }
+        var s = self
+        s.renewDaysBeforeExpiry = clamp(renewDaysBeforeExpiry, Self.renewDaysRange)
+        s.checkIntervalHours = clamp(checkIntervalHours, Self.checkIntervalRange)
+        s.dnsPropagationTimeout = clamp(dnsPropagationTimeout, Self.dnsTimeoutRange)
+        s.logRetentionDays = logRetentionDays.map { clamp($0, Self.logRetentionRange) }
+        return s
+    }
+
+    /// What's out of range, if anything.
+    public var problem: String? {
+        let c = clamped()
+        if c.renewDaysBeforeExpiry != renewDaysBeforeExpiry { return "Renew between 1 and 60 days before expiry" }
+        if c.checkIntervalHours != checkIntervalHours { return "Check every 1 to 168 hours" }
+        if c.dnsPropagationTimeout != dnsPropagationTimeout { return "Wait 30 to 3600 seconds for DNS" }
+        if c.logRetentionDays != logRetentionDays { return "Keep the log for 1 to 365 days" }
+        return nil
     }
 
     public init() {}

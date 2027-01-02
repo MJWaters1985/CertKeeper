@@ -51,22 +51,29 @@ enum API {
             let input = try await request.decode(as: SetupInput.self, context: context)
             do {
                 let token = try auth.setUp(code: input.code, username: input.username, password: input.password)
-                await server.log(.info, "Administrator account \"\(input.username)\" created")
+                await server.log(.info, "Administrator account \"\(Auth.loggable(input.username))\" created")
                 var response = try json(SessionInfo(signedIn: true, username: input.username, needsSetup: false))
                 response.setCookie(SessionMiddleware.cookie(token))
+                if let device = auth.deviceToken() { response.setCookie(SessionMiddleware.deviceCookie(device)) }
                 return response
             } catch let e as Auth.AuthError { throw badRequest(e.message) }
         }
         api.post("login") { request, context in
             let input = try await request.decode(as: LoginInput.self, context: context)
             do {
-                let token = try auth.logIn(username: input.username, password: input.password, from: context.remoteAddress)
+                let token = try auth.logIn(username: input.username, password: input.password, from: context.remoteAddress,
+                                           device: request.cookies[SessionMiddleware.deviceCookieName]?.value)
                 var response = try json(SessionInfo(signedIn: true, username: input.username, needsSetup: false))
                 response.setCookie(SessionMiddleware.cookie(token))
+                if let device = auth.deviceToken() { response.setCookie(SessionMiddleware.deviceCookie(device)) }
                 return response
             } catch let e as Auth.AuthError {
                 if e.retryAfter != nil { throw HTTPError(.tooManyRequests, message: e.message) }
-                await server.log(.warning, "Failed sign-in for \"\(input.username)\" from \(context.remoteAddress)")
+                switch auth.failureLogging() {
+                case .log: await server.log(.warning, "Failed sign-in for \"\(Auth.loggable(input.username))\" from \(context.remoteAddress)")
+                case .logLast: await server.log(.warning, "Many failed sign-ins; more in the next few minutes won't be listed")
+                case .skip: break
+                }
                 throw HTTPError(.unauthorized, message: e.message)
             }
         }
@@ -96,6 +103,7 @@ enum API {
         // Settings
         api.put("settings") { request, context in
             let input = try await request.decode(as: AppSettings.self, context: context)
+            if let problem = input.problem { throw badRequest(problem) }
             await MainActor.run { server.model.inventory.settings = input }
             return try json(["ok": true])
         }
@@ -358,7 +366,8 @@ enum API {
             }
             let summary = ImportSummary(exportedAt: file.exportedAt, hosts: file.inventory.hosts.count,
                                         certificates: file.inventory.certificates.count, deployments: file.inventory.deployments.count,
-                                        secretsInFile: file.secrets?.count ?? 0, secretsImported: secrets.count, message: nil)
+                                        secretsInFile: file.secrets?.count ?? 0, secretsImported: secrets.count,
+                                        customCommands: file.inventory.deployments.filter(\.hasCustomCommands).count, message: nil)
             guard input.confirm == true else { return try json(summary) }
             try server.checkAccepting()
             let imported = secrets
@@ -402,7 +411,7 @@ struct CertificateInput: Decodable {
         guard !domains.isEmpty else { throw API.badRequest("Add at least one domain name") }
         if let bad = domains.first(where: { !Self.validName($0) }) { throw API.badRequest("\"\(bad)\" isn't a valid domain name") }
         cert.domains = Array(NSOrderedSet(array: domains)) as? [String] ?? domains
-        let name = self.name.trimmingCharacters(in: .whitespaces)
+        let name = DeployScripts.oneLine(self.name).trimmingCharacters(in: .whitespaces)
         cert.name = name.isEmpty ? domains[0] : name
         if let keyAlgorithm { cert.keyAlgorithm = keyAlgorithm }
         if let days = renewDaysBeforeExpiry, !(1...60).contains(days) { throw API.badRequest("Renew between 1 and 60 days before expiry") }
@@ -435,16 +444,12 @@ struct HostInput: Decodable {
 
     @MainActor func apply(to host: inout ManagedHost, model: AppModel) throws {
         let address = self.address.trimmingCharacters(in: .whitespaces)
-        guard !address.isEmpty else { throw API.badRequest("Enter the host's address") }
-        guard !address.hasPrefix("-"), !address.contains(where: { $0.isWhitespace }) else { throw API.badRequest("That address isn't valid") }
         host.address = address
-        let name = self.name.trimmingCharacters(in: .whitespaces)
+        let name = DeployScripts.oneLine(self.name).trimmingCharacters(in: .whitespaces)
         host.name = name.isEmpty ? address : name
-        if let port { guard (1...65535).contains(port) else { throw API.badRequest("Port must be 1–65535") }; host.port = port }
-        if let username {
-            guard !username.hasPrefix("-") else { throw API.badRequest("That username isn't valid") }
-            host.username = username.trimmingCharacters(in: .whitespaces)
-        }
+        if let port { host.port = port }
+        if let username { host.username = username.trimmingCharacters(in: .whitespaces) }
+        if let problem = host.connectionProblem { throw API.badRequest(problem) }
         if let identityFile { host.identityFile = identityFile.trimmingCharacters(in: .whitespaces) }
         if let useSudo { host.useSudo = useSudo }
         if let notes { host.notes = notes }
@@ -502,5 +507,7 @@ struct FileDTO: Encodable { var name: String; var data: String; var secret: Bool
 struct ImportSummary: Encodable {
     var exportedAt: Date
     var hosts: Int, certificates: Int, deployments: Int, secretsInFile: Int, secretsImported: Int
+    /// Deployments that bring their own script or reload command, which will run on the hosts.
+    var customCommands: Int
     var message: String?
 }

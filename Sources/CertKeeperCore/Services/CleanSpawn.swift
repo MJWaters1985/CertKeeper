@@ -141,7 +141,9 @@ enum CleanSpawn {
         posix_spawnattr_setsigdefault(&attributes, &allDefault)
         posix_spawnattr_setflags(&attributes, Int16(flags))
 
-        let env = (environment ?? ProcessInfo.processInfo.environment).map { "\($0.key)=\($0.value)" }
+        // No child needs the key that opens the secrets file.
+        let env = (environment ?? ProcessInfo.processInfo.environment).filter { $0.key != "CERTKEEPER_SECRET_KEY" }
+            .map { "\($0.key)=\($0.value)" }
         let argv = ([path] + args).map { strdup($0) } + [nil]
         let envp = env.map { strdup($0) } + [nil]
         defer { (argv + envp).forEach { free($0) } }

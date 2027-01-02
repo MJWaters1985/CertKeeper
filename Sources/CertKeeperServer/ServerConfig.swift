@@ -1,5 +1,6 @@
 import Crypto
 import _CryptoExtras
+import CertKeeperCore
 import Foundation
 
 /// Settings from the environment (the TrueNAS install form sets these).
@@ -87,22 +88,6 @@ enum SecretsKey {
 }
 
 enum FileSecurity {
-    /// Writes `data` readable by the owner only, atomically (temporary file, then rename).
-    static func writePrivate(_ data: Data, to url: URL) throws {
-        try FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
-        let temp = url.deletingLastPathComponent().appendingPathComponent(".\(url.lastPathComponent).\(UUID().uuidString)")
-        // Created with mode 0600 from the start, so the contents are never readable by others.
-        let fd = open(temp.path, O_WRONLY | O_CREAT | O_EXCL, 0o600)
-        guard fd >= 0 else { throw ConfigError("Couldn't write \(url.path): \(String(cString: strerror(errno)))") }
-        let handle = FileHandle(fileDescriptor: fd, closeOnDealloc: true)
-        do {
-            try handle.write(contentsOf: data)
-            try handle.synchronize()
-            try handle.close()
-            guard rename(temp.path, url.path) == 0 else { throw ConfigError("Couldn't write \(url.path): \(String(cString: strerror(errno)))") }
-        } catch {
-            try? FileManager.default.removeItem(at: temp)
-            throw error
-        }
-    }
+    /// Writes `data` readable by the owner only, atomically.
+    static func writePrivate(_ data: Data, to url: URL) throws { try InventoryFile.writePrivate(data, to: url) }
 }

@@ -23,8 +23,27 @@ public enum InventoryFile {
     public static func save(_ inventory: Inventory, to url: URL = url) throws {
         try FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
         let data = try encoder.encode(inventory)
-        try data.write(to: url, options: [.atomic])
-        try FileManager.default.setAttributes([.posixPermissions: 0o600], ofItemAtPath: url.path)
+        try writePrivate(data, to: url, sync: false)
+    }
+
+    /// Writes `data` readable by the owner only, atomically (temporary file, then rename). The file has
+    /// mode 0600 from the start, so the contents are never readable by others.
+    public static func writePrivate(_ data: Data, to url: URL, sync: Bool = true) throws {
+        func failure() -> Error { DeployError("Couldn't write \(url.path): \(String(cString: strerror(errno)))") }
+        try FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
+        let temp = url.deletingLastPathComponent().appendingPathComponent(".\(url.lastPathComponent).\(UUID().uuidString)")
+        let fd = open(temp.path, O_WRONLY | O_CREAT | O_EXCL, 0o600)
+        guard fd >= 0 else { throw failure() }
+        let handle = FileHandle(fileDescriptor: fd, closeOnDealloc: true)
+        do {
+            try handle.write(contentsOf: data)
+            if sync { try handle.synchronize() }
+            try handle.close()
+            guard rename(temp.path, url.path) == 0 else { throw failure() }
+        } catch {
+            try? FileManager.default.removeItem(at: temp)
+            throw error
+        }
     }
 
     static let encoder: JSONEncoder = {
@@ -122,22 +141,7 @@ public final class EncryptedFileSecretStore: SecretStore, @unchecked Sendable {
         guard let sealed = try AES.GCM.seal(try encoder.encode(values), using: key).combined else {
             throw CocoaError(.fileWriteUnknown)
         }
-        try FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
-        // Create the temporary file with 0600 before any secret is written to it, then rename it into place.
-        let temp = url.deletingLastPathComponent().appendingPathComponent(".\(url.lastPathComponent).\(UUID().uuidString)")
-        guard FileManager.default.createFile(atPath: temp.path, contents: nil, attributes: [.posixPermissions: 0o600]) else {
-            throw CocoaError(.fileWriteNoPermission)
-        }
-        do {
-            let handle = try FileHandle(forWritingTo: temp)
-            try handle.write(contentsOf: sealed)
-            try handle.synchronize()
-            try handle.close()
-            guard rename(temp.path, url.path) == 0 else { throw CocoaError(.fileWriteUnknown) }
-        } catch {
-            try? FileManager.default.removeItem(at: temp)
-            throw error
-        }
+        try InventoryFile.writePrivate(sealed, to: url)
     }
 }
 

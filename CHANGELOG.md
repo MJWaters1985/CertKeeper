@@ -2,6 +2,24 @@
 
 All notable changes to CertKeeper. Versions follow [semantic versioning](https://semver.org/).
 
+## 1.0.4 — 2027-01-01
+
+Security fixes. Update soon, especially if CertKeeper manages servers that other people or apps can log in to.
+
+- Discovery and deploys no longer trust files that other users on a host can change: they skip an nginx
+  configuration like that, and don't write through a symbolic link in such a folder. If a deploy now says it's
+  *refusing to install* a file, set the deployment's path to the real file instead of the link.
+- The built-in deploys only replace files that are certificates or keys (or empty), so a wrong path can't
+  overwrite anything else.
+- Discovery only accepts the settings it expects from a host, and never a command to run.
+- A malformed certificate or device reply, or an out-of-range setting, can't stop CertKeeper any more.
+- Discovery's saved output no longer contains `.pfx` passwords, and only CertKeeper can read it. Files saved by
+  earlier versions are cleaned up at the first start.
+- Failed sign-ins are limited more strictly, and can't fill the activity log. A browser that has signed in
+  before isn't locked out by someone else's wrong passwords.
+- Importing a configuration checks its hosts and settings, and says when the file brings commands that run on your hosts.
+- The secrets key isn't passed to the programs CertKeeper starts.
+
 ## 1.0.3 — 2027-01-01
 
 - Connections to Cloudflare, Let's Encrypt and the public DNS resolvers now offer post-quantum key exchange

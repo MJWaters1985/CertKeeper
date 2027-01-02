@@ -12,15 +12,26 @@ public enum Discovery {
         public var warnings: [String]
     }
 
-    public static let script = #"""
-    set +e
+    public static let script = "set +e\n" + PathSafety.shell + "\n" + #"""
     PATH="$PATH:/usr/sbin:/sbin:/usr/local/sbin:/usr/local/bin"
     echo "@@OS $(uname -s) $( (. /etc/os-release 2>/dev/null && echo "$PRETTY_NAME") || uname -r)"
 
-    first_cert() { sed -n '/-----BEGIN CERTIFICATE-----/,/-----END CERTIFICATE-----/p' "$1" 2>/dev/null | awk '/BEGIN CERT/{n++} n==1'; }
+    # Only PEM lines get through: the file may belong to someone else, and anything else in it could pass
+    # for this script's own output.
+    # Blocks may be glued together on one line ("-----END PRIVATE KEY----------BEGIN CERTIFICATE-----").
+    first_cert() {
+      awk 'n == 1 && /-----END CERTIFICATE-----/ { print "-----END CERTIFICATE-----"; exit }
+           /-----BEGIN CERTIFICATE-----/ { if (++n == 1) print "-----BEGIN CERTIFICATE-----"; next }
+           n == 1 && /^[A-Za-z0-9+\/= \t\r]*$/' 2>/dev/null < "$1"
+    }
     emit() {  # kind label cert key chain [options] [note]
+      # Paths and names can come from files other users control. One with a separator in it would
+      # spill into the fields after it.
+      for ck_field in "$@"; do
+        case "$ck_field" in *'|'*) echo "@@WARN skipping a $1 certificate: a path or name contains '|'"; return ;; esac
+      done
       printf '@@ENDPOINT %s|%s|%s|%s|%s|%s|%s\n' "$1" "$2" "$3" "$4" "$5" "${6:-}" "${7:-}"
-      if [ -r "$3" ]; then first_cert "$3"; else echo "@@WARN cannot read $3"; fi
+      if [ -f "$3" ] && [ -r "$3" ]; then first_cert "$3"; else echo "@@WARN cannot read $3"; fi
       echo "@@END"
     }
 
@@ -31,13 +42,25 @@ public enum Discovery {
     if command -v nginx >/dev/null 2>&1 && ! command -v midclt >/dev/null 2>&1; then
       ngx_instances=$(for f in "${CK_PROC:-/proc}"/[0-9]*/cmdline; do
           [ -r "$f" ] || continue
-          tr '\0' ' ' < "$f" | awk '/^nginx: master process/ {
+          ngx_i=$(tr '\0' ' ' < "$f" | awk '/^nginx: master process/ {
             p = ""; c = ""; for (i = 1; i <= NF; i++) { if ($i == "-p") p = $(i + 1); if ($i == "-c") c = $(i + 1) }
-            print p "|" c }'
+            print p "|" c; exit }')
+          [ -n "$ngx_i" ] && ck_real_nginx "${f%/cmdline}" && printf '%s\n' "$ngx_i"
         done | sort -u)
       [ -n "$ngx_instances" ] || ngx_instances="|"
       for ngx in $ngx_instances; do
         ngx_p=${ngx%%|*}; ngx_c=${ngx#*|}
+        # Any process can call itself "nginx: master process" and name its own config, and nginx loads
+        # the modules a config names. Only use files that other users can't change.
+        ngx_bad=""
+        for ngx_f in "$ngx_c" "$ngx_p"; do
+          [ -n "$ngx_f" ] || continue
+          case "$ngx_f" in *'|'*|*';'*) ngx_bad=$ngx_f ;; /*) ck_trusted "$ngx_f" || ngx_bad=$ngx_f ;; *) ngx_bad=$ngx_f ;; esac
+        done
+        if [ -n "$ngx_bad" ]; then
+          echo "@@WARN skipping an nginx instance that uses $ngx_bad: users other than root can change it, or its path isn't absolute"
+          continue
+        fi
         ngx_args=""
         [ -n "$ngx_p" ] && ngx_args="-p $ngx_p"
         [ -n "$ngx_c" ] && ngx_args="$ngx_args -c $ngx_c"
@@ -108,8 +131,9 @@ public enum Discovery {
         ph_cport=$(docker exec "$c" pihole-FTL --config webserver.port 2>/dev/null | ph_tls_port)
         [ -n "$ph_cert" ] || ph_cert=/etc/pihole/tls.pem
         # container path -> host path through the longest matching mount
+        # (".." could lead out of the volume: the container chooses this path)
         ph_host=$(docker inspect -f '{{range .Mounts}}{{println .Destination .Source}}{{end}}' "$c" 2>/dev/null | awk -v p="$ph_cert" '
-          NF >= 2 { d = $1; sub(/\/$/, "", d)
+          NF >= 2 && p !~ /(^|\/)\.\.(\/|$)/ { d = $1; sub(/\/$/, "", d)
                     if ((p == d || index(p, d "/") == 1) && length(d) > best) { best = length(d); out = $2 substr(p, length(d) + 1) } }
           END { print out }')
         ph_port=""
@@ -127,13 +151,14 @@ public enum Discovery {
     qb_val() { K="$2" awk -F= '$1 == ENVIRON["K"] { sub(/^[^=]*=/, ""); print; exit }' "$1" 2>/dev/null; }
     qb_owner() { stat -c '%u:%g' "$1" 2>/dev/null || stat -f '%u:%g' "$1" 2>/dev/null; }
     qb_map() {  # container path, "dest src" mount lines -> host path (longest mount wins)
-      printf '%s\n' "$2" | awk -v p="$1" 'NF >= 2 { d = $1; sub(/\/$/, "", d)
+      printf '%s\n' "$2" | awk -v p="$1" 'NF >= 2 && p !~ /(^|\/)\.\.(\/|$)/ { d = $1; sub(/\/$/, "", d)
         if ((p == d || index(p, d "/") == 1) && length(d) > best) { best = length(d); out = $2 substr(p, length(d) + 1) } }
         END { print out }'
     }
     qb_emit() {  # conf restart_target label [mounts container]
       qb_c=$(qb_val "$1" 'WebUI\HTTPS\CertificatePath'); qb_k=$(qb_val "$1" 'WebUI\HTTPS\KeyPath')
-      qb_en=$(qb_val "$1" 'WebUI\HTTPS\Enabled'); qb_port=$(qb_val "$1" 'WebUI\Port'); qb_port=${qb_port:-8080}
+      qb_en=$(qb_val "$1" 'WebUI\HTTPS\Enabled'); qb_port=$(qb_val "$1" 'WebUI\Port')
+      case "$qb_port" in ''|*[!0-9]*) qb_port=8080 ;; esac
       if [ -z "$qb_c$qb_k" ]; then echo "@@WARN qBittorrent $3: Web UI HTTPS has no certificate files configured in $1"; return; fi
       if [ -n "${4:-}" ]; then
         qb_c=$(qb_map "$qb_c" "$4"); qb_k=$(qb_map "$qb_k" "$4")
@@ -211,7 +236,15 @@ public enum Discovery {
         return json.loads(subprocess.check_output(cmd, stderr=subprocess.PIPE))
 
     def endpoint(kind, label, cert, key="", chain="", pem="", options=None, note=None):
-        opts = ";".join("%s=%s" % (k, v) for k, v in (options or {}).items())
+        # Some of this comes from files the apps control: nothing may spill into the next field or line.
+        options = dict(options or {})
+        if re.search(r"[|;\r\n]", options.get("pfx_password", "")):
+            del options["pfx_password"]
+            note = (note + ". " if note else "") + "The .pfx password has characters discovery can't pass on; enter it in the deployment"
+        if any(re.search(r"[|;\r\n]", str(v)) for v in options.values()) or any(re.search(r"[|\r\n]", v or "") for v in (label, cert, key, chain, note)):
+            print("@@WARN skipping a %s certificate: a path or setting contains '|', ';' or a line break" % kind)
+            return
+        opts = ";".join("%s=%s" % (k, v) for k, v in options.items())
         print("@@ENDPOINT %s|%s|%s|%s|%s|%s|%s" % (kind, label, cert, key, chain, opts, note or ""))
         if pem:
             print(pem)
@@ -219,7 +252,8 @@ public enum Discovery {
 
     def first_cert(text):
         m = re.search(r"-----BEGIN CERTIFICATE-----.*?-----END CERTIFICATE-----", text or "", re.S)
-        return m.group(0) if m else ""
+        return "\n".join(l for l in m.group(0).splitlines()
+                         if re.match(r"(-----(BEGIN|END) CERTIFICATE-----|[A-Za-z0-9+/= \t]*)$", l)) if m else ""
 
     certs = {}
     def truenas_cert(cid):
@@ -277,6 +311,8 @@ public enum Discovery {
         return sorted(set(found), key=lambda m: -len(m[0]))
 
     def host_path(container_path, mounts):
+        if ".." in container_path.split("/"):  # could lead out of the volume: the app chooses this path
+            return None
         for dest, src in mounts:
             if container_path == dest or container_path.startswith(dest + "/"):
                 return src + container_path[len(dest):]
@@ -408,14 +444,17 @@ public enum Discovery {
     # ---- UniFi OS: consoles (/data/unifi-core/config) and UniFi OS Server, which runs UniFi OS in a
     # podman container (rootless, as user uosserver) with the same files in its data volume and
     # serves the UI on 11443. ${CK_ROOT} is an alternate filesystem root, used by the tests.
+    ck_tmp=$(mktemp -d "${TMPDIR:-/tmp}/ck-discover.XXXXXX") || exit 1
+    trap 'rm -rf "$ck_tmp"' EXIT
     for d in "${CK_ROOT:-}"/data/unifi-core/config "${CK_ROOT:-}"/mnt/data/unifi-core/config \
                "${CK_ROOT:-}"/home/*/.local/share/containers/storage/volumes/*/_data/unifi-core/config \
                "${CK_ROOT:-}"/var/lib/containers/storage/volumes/*/_data/unifi-core/config \
                $(find "${CK_ROOT:-}"/data "${CK_ROOT:-}"/mnt "${CK_ROOT:-}"/var/lib "${CK_ROOT:-}"/opt "${CK_ROOT:-}"/srv \
                    -maxdepth 6 -type f -name unifi-core.crt 2>/dev/null | head -n 5 | xargs -n1 dirname 2>/dev/null); do
+      case "$d" in *';'*|*'|'*) continue ;; esac
       [ -f "$d/unifi-core.crt" ] && echo "$d"
-    done | sort -u > "${TMPDIR:-/tmp}/ck-unifi.$$"
-    if [ ! -s "${TMPDIR:-/tmp}/ck-unifi.$$" ] && { command -v uosserver >/dev/null 2>&1 || [ -x /usr/local/bin/uosserver ] || systemctl cat uosserver.service >/dev/null 2>&1; }; then
+    done | sort -u > "$ck_tmp/unifi"
+    if [ ! -s "$ck_tmp/unifi" ] && { command -v uosserver >/dev/null 2>&1 || [ -x /usr/local/bin/uosserver ] || systemctl cat uosserver.service >/dev/null 2>&1; }; then
       echo "@@WARN UniFi OS Server is installed but no unifi-core.crt was found (running as uid $(id -u); checked /data, /mnt/data, /home/*/.local/share/containers and /var/lib/containers volumes; /home entries: $(ls -d /home/*/.local/share/containers/storage/volumes/*/_data 2>&1 | tr '\n' ' '))"
     fi
     # unifi-core.crt is UniFi's self-signed fallback. When a custom certificate is active (uploaded, or
@@ -442,8 +481,7 @@ public enum Discovery {
       else
         emit unifiOS "$uos_kind (unifi-core)" "$d/unifi-core.crt" "$d/unifi-core.key" "" "unifi_dir=$d$uos_port"
       fi
-    done < "${TMPDIR:-/tmp}/ck-unifi.$$"
-    rm -f "${TMPDIR:-/tmp}/ck-unifi.$$"
+    done < "$ck_tmp/unifi"
 
     # ---- OPNsense ----
     if [ -x /usr/local/bin/php ] && [ -f /usr/local/etc/inc/config.inc ] && command -v configctl >/dev/null 2>&1; then
@@ -458,8 +496,8 @@ public enum Discovery {
         if (($c['refid'] ?? '') !== $ref) continue;
         $pem = base64_decode($c['crt'] ?? '');
         $end = '-----END CERTIFICATE-----';
-        $descr = str_replace('|', '/', $c['descr'] ?? '');
-        $port = $config['system']['webgui']['port'] ?? '';
+        $descr = preg_replace('/[|\r\n]/', '/', $c['descr'] ?? '');
+        $port = preg_replace('/[^0-9]/', '', $config['system']['webgui']['port'] ?? '');
         if ($port === '') { $port = '443'; }
         $note = stripos($descr, 'ACME') !== false
             ? "Issued by OPNsense's ACME Client plugin. Once CertKeeper has deployed, turn off this certificate's automatic renewal in Services > ACME Client > Certificates."
@@ -498,7 +536,7 @@ public enum Discovery {
           netstat -tlnp 2>/dev/null | awk '$6 == "LISTEN" { n = split($4, a, ":"); split($7, p, "/"); print a[n], p[1] }'
         fi
       }
-      gt_list="${TMPDIR:-/tmp}/ck-tls.$$"
+      gt_list="$ck_tmp/tls"
       find "$gt_root/etc" "$gt_root/opt" "$gt_root/srv" "$gt_root/var/lib" "$gt_root/usr/local/etc" "$gt_root/home" -xdev -maxdepth 6 \
         \( -path '*/etc/ssl/certs' -o -path '*/ca-certificates' -o -path '*/var/lib/docker' -o -path '*/var/lib/containers' \
            -o -path '*/node_modules' -o -path '*/.cache' \) -prune -o \
@@ -544,7 +582,6 @@ public enum Discovery {
         case "$opts" in *restart_target=*) ;; *) note="${note:+$note }No systemd service found to restart; set one before deploying." ;; esac
         emit containerApp "TLS service on :$port${proc:+ ($proc)}" "$cert" "$key" "" "$opts" "$note"
       done
-      rm -f "$gt_list" "$gt_list.out"
     fi
     exit 0
     """#
@@ -574,10 +611,10 @@ public enum Discovery {
                     certPath: fields[2], keyPath: fields[3], chainPath: fields[4], summary: nil
                 )
                 if fields.count > 5, !fields[5].isEmpty {
-                    current?.options = Dictionary(fields[5].split(separator: ";").compactMap { pair in
+                    current?.options = acceptedOptions(Dictionary(fields[5].split(separator: ";").compactMap { pair in
                         let kv = pair.split(separator: "=", maxSplits: 1).map(String.init)
                         return kv.count == 2 ? (kv[0], kv[1]) : nil
-                    }, uniquingKeysWith: { $1 })
+                    }, uniquingKeysWith: { $1 }))
                 }
                 if fields.count > 6, !fields[6].isEmpty { current?.note = fields[6] }
                 pem = ""
@@ -601,6 +638,29 @@ public enum Discovery {
         return Report(os: os, endpoints: endpoints, warnings: warnings)
     }
 
+    /// The options discovery may set, and only with values of the expected form. Hosts aren't trusted to
+    /// choose anything else: a reload command, for one, runs as root and only ever comes from the user.
+    static func acceptedOptions(_ options: [String: String]) -> [String: String] {
+        options.filter { key, value in
+            guard !value.contains(where: { $0.isNewline || $0 == "\0" }) else { return false }
+            switch key {
+            case DeploymentOption.certFormat.rawValue: return ["pem", "pkcs12"].contains(value)
+            case DeploymentOption.verifyPort.rawValue: return UInt16(value).map { $0 > 0 } ?? false
+            case DeploymentOption.piholeSetDomain.rawValue, "generic", "monitor_suggested": return ["true", "false"].contains(value)
+            case DeploymentOption.restartTarget.rawValue: return matches(value, #"(systemd:)?[A-Za-z0-9_][A-Za-z0-9_.@:\\-]*"#)
+            case DeploymentOption.fileOwner.rawValue: return matches(value, #"[A-Za-z0-9_][A-Za-z0-9_.\\@+-]*(:[A-Za-z0-9_][A-Za-z0-9_.\\@+-]*)?"#)
+            case DeploymentOption.nginxConf.rawValue, DeploymentOption.nginxPrefix.rawValue, DeploymentOption.unifiDir.rawValue:
+                return value.hasPrefix("/")
+            case DeploymentOption.pfxPassword.rawValue: return true
+            default: return false
+            }
+        }
+    }
+
+    private static func matches(_ value: String, _ pattern: String) -> Bool {
+        value.range(of: "^(?:\(pattern))$", options: .regularExpression) == value.startIndex..<value.endIndex
+    }
+
     /// Prints the first certificate in a PEM file, or in a PKCS#12 file when `pkcs12` is set.
     public static func probeScript(path: String, pkcs12: Bool, password: String = "") -> String {
         let extract = "sed -n '/-----BEGIN CERTIFICATE-----/,/-----END CERTIFICATE-----/p' | awk '/BEGIN CERT/{n++} n==1'"
@@ -617,11 +677,11 @@ public enum Discovery {
         if result.status == 255 {
             throw SSHRunner.SSHError(message: "SSH to \(host.name) failed: \(result.stderr)", result: result)
         }
-        // Keep the raw run for troubleshooting (public certificates only; the password never appears).
+        // Keep the raw run for troubleshooting: public certificates, and no passwords (see `redact`).
         let raw = "host: \(host.name)\ncommand: \(result.remoteCommand)\nstatus: \(result.status)\n"
             + "--- stderr\n\(result.stderr)\n--- stdout\n\(result.stdout)"
-        let rawURL = InventoryFile.directory.appendingPathComponent("last-discovery-\(host.name).txt")
-        try? raw.write(to: rawURL, atomically: true, encoding: .utf8)
+        let fileName = savedOutputPrefix + host.name.map { $0 == "/" || $0.isNewline || $0 == "\0" ? "_" : String($0) }.joined() + ".txt"
+        try? InventoryFile.writePrivate(Data(redact(raw).utf8), to: InventoryFile.directory.appendingPathComponent(fileName))
         var report = parse(result.stdout)
         // Never drop evidence: a script that died part-way (timeout, error) can still print the OS line.
         if result.status != 0 {
@@ -634,6 +694,25 @@ public enum Discovery {
             report.warnings.append("stderr: " + stderr.suffix(15).joined(separator: " | "))
         }
         return report
+    }
+
+    static let savedOutputPrefix = "last-discovery-"
+
+    /// `output` without the .pfx passwords found in apps' settings.
+    static func redact(_ output: String) -> String {
+        output.replacingOccurrences(of: #"pfx_password=[^;|\r\n]*"#, with: "pfx_password=(hidden)", options: .regularExpression)
+    }
+
+    /// Versions before 1.0.4 saved discovery's output readable by other accounts, with any .pfx
+    /// password in it. Cleans up the files they left in `directory`.
+    static func cleanSavedOutput(in directory: URL) {
+        let files = (try? FileManager.default.contentsOfDirectory(at: directory, includingPropertiesForKeys: nil)) ?? []
+        for url in files where url.lastPathComponent.hasPrefix(savedOutputPrefix) && url.pathExtension == "txt" {
+            guard let text = try? String(contentsOf: url, encoding: .utf8) else { continue }
+            let mode = (try? FileManager.default.attributesOfItem(atPath: url.path))?[.posixPermissions] as? Int
+            let clean = redact(text)
+            if clean != text || mode != 0o600 { try? InventoryFile.writePrivate(Data(clean.utf8), to: url) }
+        }
     }
 
     /// The discovered endpoint that corresponds to a deployment (same kind; same cert path when path-based).

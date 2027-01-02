@@ -461,7 +461,7 @@ struct FakeTrueNAS {
         let nas = try FakeTrueNAS(state: ["next_id": 0, "ui": 0, "certs": [], "apps": ["jellyfin": [:] as [String: Any]]])
         defer { nas.cleanup() }
         let target = nas.dir.appendingPathComponent("config/ssl/jellyfin.pfx")
-        try write("old", target)
+        try write("-----BEGIN old", target)
         let (leaf, key) = try selfSigned(["jellyfin.example.com"])
         var c = ManagedCertificate(name: "jf", domains: ["jellyfin.example.com"])
         c.leafPEM = leaf

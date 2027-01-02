@@ -32,6 +32,7 @@ public final class AppModel {
             inventory = try InventoryFile.load(from: fileURL)
             repairChains()
             moveSecretsOutOfInventory()
+            Discovery.cleanSavedOutput(in: fileURL.deletingLastPathComponent())
             pruneLog()
         } catch {
             // Never let a file we can't read be overwritten by an empty inventory: move it aside first.
@@ -883,6 +884,7 @@ public final class AppModel {
     @discardableResult
     public func adopt(_ endpoint: DiscoveredEndpoint, hostID: UUID, target: AdoptTarget = .automatic) -> Deployment {
         let names = Self.dnsNames(of: endpoint)
+        let name = DeployScripts.oneLine(names.first ?? endpoint.label)
         let certID: UUID
         switch target {
         case .existing(let id) where certificate(id) != nil:
@@ -895,14 +897,14 @@ public final class AppModel {
             }) {
                 certID = existing.id
             } else {
-                var c = ManagedCertificate(name: names.first ?? endpoint.label, domains: names)
+                var c = ManagedCertificate(name: name, domains: names)
                 c.external = true
                 c.current = endpoint.summary
                 addCertificate(c)
                 certID = c.id
             }
         default:
-            let c = ManagedCertificate(name: names.first ?? endpoint.label, domains: names)
+            let c = ManagedCertificate(name: name, domains: names)
             addCertificate(c)
             certID = c.id
         }
@@ -929,7 +931,7 @@ public final class AppModel {
         d.deployedNotAfter = endpoint.summary?.notAfter
         d.lastChecked = Date()
         let secretKeys = Set(DeploymentOption.secrets.map(\.rawValue))
-        for (key, value) in endpoint.options ?? [:]
+        for (key, value) in Discovery.acceptedOptions(endpoint.options ?? [:])
         where key != DeploymentOption.verifyPort.rawValue && key != "monitor_suggested" && key != "generic" && !value.isEmpty {
             if secretKeys.contains(key) { try? secrets.set(value, for: .deploymentSecret(d.id, key)) }
             else { d.options[key] = value }
@@ -1086,7 +1088,7 @@ public final class AppModel {
             while !Task.isCancelled {
                 guard let self else { return }
                 await self.runMaintenance()
-                let hours = max(1, self.inventory.settings.checkIntervalHours)
+                let hours = self.inventory.settings.clamped().checkIntervalHours
                 try? await Task.sleep(for: .seconds(hours * 3600))
             }
         }

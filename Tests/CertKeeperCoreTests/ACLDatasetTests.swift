@@ -41,8 +41,8 @@ import Testing
         defer { try? FileManager.default.removeItem(at: env.dir) }
         let crt = env.share.appendingPathComponent("Cert/nas_example_com.crt"), key = env.share.appendingPathComponent("Cert/NAS.key")
         try FileManager.default.createDirectory(at: crt.deletingLastPathComponent(), withIntermediateDirectories: true)
-        try "OLD CERT".write(to: crt, atomically: true, encoding: .utf8)
-        try "OLD KEY".write(to: key, atomically: true, encoding: .utf8)
+        try "-----BEGIN OLD CERT".write(to: crt, atomically: true, encoding: .utf8)
+        try "-----BEGIN OLD KEY".write(to: key, atomically: true, encoding: .utf8)
         try FileManager.default.setAttributes([.posixPermissions: 0o664], ofItemAtPath: crt.path)
 
         let (c, keyPEM) = try issued("nas.example.com")
@@ -73,8 +73,8 @@ import Testing
         let env = try makeEnv(nginxTestPasses: false)
         defer { try? FileManager.default.removeItem(at: env.dir) }
         let crt = env.share.appendingPathComponent("site.crt"), key = env.share.appendingPathComponent("site.key")
-        try "OLD CERT".write(to: crt, atomically: true, encoding: .utf8)
-        try "OLD KEY".write(to: key, atomically: true, encoding: .utf8)
+        try "-----BEGIN OLD CERT".write(to: crt, atomically: true, encoding: .utf8)
+        try "-----BEGIN OLD KEY".write(to: key, atomically: true, encoding: .utf8)
         try FileManager.default.setAttributes([.posixPermissions: 0o640], ofItemAtPath: key.path)
         let inode = try FileManager.default.attributesOfItem(atPath: key.path)[.systemFileNumber] as? Int
 
@@ -83,8 +83,8 @@ import Testing
         d.certPath = crt.path
         d.keyPath = key.path
         #expect(throws: DeployError.self) { try runShell(try DeployScripts.build(deployment: d, certificate: c, keyPEM: keyPEM), path: env.bin.path) }
-        #expect(try String(contentsOf: crt, encoding: .utf8) == "OLD CERT")
-        #expect(try String(contentsOf: key, encoding: .utf8) == "OLD KEY")
+        #expect(try String(contentsOf: crt, encoding: .utf8) == "-----BEGIN OLD CERT")
+        #expect(try String(contentsOf: key, encoding: .utf8) == "-----BEGIN OLD KEY")
         let attrs = try FileManager.default.attributesOfItem(atPath: key.path)
         #expect(attrs[.posixPermissions] as? Int == 0o640)
         #expect(attrs[.systemFileNumber] as? Int == inode, "same file, so its ACL is untouched")

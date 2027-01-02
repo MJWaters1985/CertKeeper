@@ -205,8 +205,8 @@ func selfSigned(_ names: [String], days: Int = 90, algorithm: KeyAlgorithm = .ec
 
         let certPath = dir.appendingPathComponent("site.crt").path
         let keyPath = dir.appendingPathComponent("site.key").path
-        try "OLD CERT".write(toFile: certPath, atomically: true, encoding: .utf8)
-        try "OLD KEY".write(toFile: keyPath, atomically: true, encoding: .utf8)
+        try "-----BEGIN OLD CERT".write(toFile: certPath, atomically: true, encoding: .utf8)
+        try "-----BEGIN OLD KEY".write(toFile: keyPath, atomically: true, encoding: .utf8)
 
         let (c, key) = try issuedCert()
         var d = Deployment(certificateID: c.id, hostID: UUID(), kind: .nginx)
@@ -225,8 +225,8 @@ func selfSigned(_ names: [String], days: Int = 90, algorithm: KeyAlgorithm = .ec
             let backups = try FileManager.default.contentsOfDirectory(atPath: dir.path).filter { $0.hasSuffix(".bak") }
             #expect(backups.count == 2)
         } else {
-            #expect(installed == "OLD CERT")
-            #expect(installedKey == "OLD KEY")
+            #expect(installed == "-----BEGIN OLD CERT")
+            #expect(installedKey == "-----BEGIN OLD KEY")
         }
     }
 }

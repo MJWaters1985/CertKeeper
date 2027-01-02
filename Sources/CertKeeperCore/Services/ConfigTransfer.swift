@@ -11,6 +11,8 @@ public enum ConfigTransfer {
     public static let format = "certkeeper-configuration"
     public static let currentVersion = 1
     static let iterations: UInt32 = 600_000
+    /// The most an import will run: the count comes from the file, and a huge one would take hours.
+    static let maxIterations: UInt32 = 5_000_000
 
     public struct File: Codable {
         public var format: String
@@ -34,6 +36,7 @@ public enum ConfigTransfer {
         case wrongPassword
         case passwordTooShort
         case keyDerivationFailed
+        case invalidHost(String, String)
 
         public var errorDescription: String? {
             switch self {
@@ -42,6 +45,7 @@ public enum ConfigTransfer {
             case .wrongPassword: "The password is wrong, or the file has been altered."
             case .passwordTooShort: "Use a password of at least 8 characters."
             case .keyDerivationFailed: "Couldn't derive the encryption key."
+            case .invalidHost(let name, let problem): "The host \"\(name)\" in this file can't be imported: \(problem)."
             }
         }
     }
@@ -88,10 +92,21 @@ public enum ConfigTransfer {
     public static func read(_ data: Data) throws -> File {
         let decoder = JSONDecoder()
         decoder.dateDecodingStrategy = .iso8601
-        guard let file = try? decoder.decode(File.self, from: data), file.format == format else {
+        guard var file = try? decoder.decode(File.self, from: data), file.format == format else {
             throw TransferError.notAConfiguration
         }
         guard file.version <= currentVersion else { throw TransferError.unsupportedVersion(file.version) }
+        // The file may not be one of ours: hold it to the same rules as the web interface's forms.
+        for i in file.inventory.hosts.indices {
+            file.inventory.hosts[i].name = DeployScripts.oneLine(file.inventory.hosts[i].name)
+            if let problem = file.inventory.hosts[i].connectionProblem {
+                throw TransferError.invalidHost(file.inventory.hosts[i].name, problem)
+            }
+        }
+        for i in file.inventory.certificates.indices {
+            file.inventory.certificates[i].name = DeployScripts.oneLine(file.inventory.certificates[i].name)
+        }
+        file.inventory.settings = file.inventory.settings.clamped()
         return file
     }
 
@@ -100,6 +115,7 @@ public enum ConfigTransfer {
         guard let s = file.secrets, let salt = Data(base64Encoded: s.salt), let sealedData = Data(base64Encoded: s.sealed) else {
             return []
         }
+        guard (1...maxIterations).contains(s.iterations) else { throw TransferError.keyDerivationFailed }
         let key = try deriveKey(password: password, salt: salt, iterations: s.iterations)
         let plaintext: Data
         do {

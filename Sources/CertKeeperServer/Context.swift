@@ -15,6 +15,9 @@ struct AppContext: RequestContext {
         remoteAddress = source.channel.remoteAddress?.ipAddress ?? "unknown"
     }
 
+    /// Nothing sent before signing in needs more than a few hundred bytes.
+    var maxUploadSize: Int { username == nil ? 16 * 1024 : 2 * 1024 * 1024 }
+
     var requestDecoder: JSONDecoder { API.decoder }
     var responseEncoder: JSONEncoder { API.encoder }
 }
@@ -67,6 +70,12 @@ struct SessionMiddleware: RouterMiddleware {
 
     static func cookie(_ token: String) -> Cookie {
         Cookie(name: cookieName, value: token, path: "/", secure: true, httpOnly: true, sameSite: .strict)
+    }
+
+    /// Marks a browser that has signed in before (see Auth.logIn). Only sent to the sign-in endpoint.
+    static let deviceCookieName = "certkeeper_device"
+    static func deviceCookie(_ token: String) -> Cookie {
+        Cookie(name: deviceCookieName, value: token, maxAge: 365 * 86_400, path: "/api/login", secure: true, httpOnly: true, sameSite: .strict)
     }
 
     static func expiredCookie() -> Cookie {

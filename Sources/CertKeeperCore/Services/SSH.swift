@@ -79,7 +79,7 @@ public struct SSHRunner: Sendable {
             args += ["-i", (host.identityFile as NSString).expandingTildeInPath, "-o", "IdentitiesOnly=yes"]
         }
         let target = host.username.isEmpty ? host.address : "\(host.username)@\(host.address)"
-        args += [target, remoteCommand]
+        args += ["--", target, remoteCommand]  // "--": the target is never read as an option
         return args
     }
 

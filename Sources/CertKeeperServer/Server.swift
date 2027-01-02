@@ -6,7 +6,7 @@ import Logging
 import ServiceLifecycle
 
 enum Server {
-    static let version = "1.0.3"
+    static let version = "1.0.4"
 
     static func run(_ config: ServerConfig) async throws {
         SSHRunner.ignoreSIGPIPE()
@@ -40,7 +40,8 @@ enum Server {
         await MainActor.run {
             // Activity goes to standard output too, so it shows in the container's (TrueNAS app's) logs.
             model.onLog = { entry in
-                ServerState.print("\(entry.level.rawValue): \(entry.message)" + (entry.level == .error ? (entry.detail.map { " — " + $0 } ?? "") : ""))
+                // One line per entry: messages can quote hosts, which mustn't be able to add lines of their own.
+                ServerState.print(DeployScripts.oneLine("\(entry.level.rawValue): \(entry.message)" + (entry.level == .error ? (entry.detail.map { " — " + $0 } ?? "") : "")))
             }
         }
         await state.syncServerCertificate()

@@ -170,7 +170,7 @@ enum HTTPOverTLS {
         let bodyCount = raw.distance(from: split.upperBound, to: raw.endIndex)
         for line in head.components(separatedBy: "\r\n") {
             if line.hasPrefix("content-length:"), let n = Int(line.dropFirst(15).trimmingCharacters(in: .whitespaces)) {
-                return bodyCount >= n
+                return n < 0 || bodyCount >= n  // negative: `parse` reports it
             }
             if line.hasPrefix("transfer-encoding:") && line.contains("chunked") {
                 return raw[split.upperBound...].range(of: Data("\r\n0\r\n\r\n".utf8)) != nil
@@ -199,7 +199,8 @@ enum HTTPOverTLS {
         }
         if headers["transfer-encoding"]?.lowercased().contains("chunked") == true {
             body = try dechunk(body)
-        } else if let length = headers["content-length"].flatMap(Int.init), length <= body.count {
+        } else if let length = headers["content-length"].flatMap(Int.init) {
+            guard length >= 0 else { throw DeployError("The device sent a malformed HTTP response") }
             body = body.prefix(length)
         }
         return (status, body)
@@ -210,7 +211,7 @@ enum HTTPOverTLS {
         var rest = data[...]
         while let lineEnd = rest.range(of: Data("\r\n".utf8)) {
             let sizeText = String(decoding: rest[..<lineEnd.lowerBound], as: UTF8.self).split(separator: ";").first ?? ""
-            guard let size = Int(sizeText.trimmingCharacters(in: .whitespaces), radix: 16) else {
+            guard let size = Int(sizeText.trimmingCharacters(in: .whitespaces), radix: 16), size >= 0 else {
                 throw DeployError("The device sent a malformed chunked response")
             }
             if size == 0 { return out }
